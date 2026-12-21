@@ -26,6 +26,8 @@ Run the unit tests with `cd CrossplayCore && swift test`.
 
 `scripts/release.sh` builds, signs, notarises and packages Crossplay as a DMG. Set up signing and notarisation first: [docs/signing.md](docs/signing.md).
 
+Pushing a `v*` tag builds and publishes the release from GitHub Actions once the repository is public: see [Releasing from GitHub Actions](docs/signing.md#8-releasing-from-github-actions).
+
 ## Troubleshooting
 
 Crossplay writes a diagnostics log to `~/Library/Logs/Crossplay/crossplay.log` (rotated to `crossplay.log.1` at 1 MB); open it from the menu with "Reveal diagnostics log".

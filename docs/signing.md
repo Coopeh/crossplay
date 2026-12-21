@@ -55,7 +55,7 @@ If you are not the Account Holder, ask them to create the certificate, export it
 
 To use another profile name, set `NOTARY_PROFILE` when you run the script.
 
-For CI, skip the keychain profile and set `ASC_KEY_PATH`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. When all three are set, the script passes them to `xcodebuild` and `notarytool` and does not look for a notary profile or check for a signing identity. The final step signs the DMG with `codesign`, so the runner still needs the Developer ID Application certificate in its keychain.
+For CI, skip the keychain profile and set `ASC_KEY_PATH`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. When all three are set, the script passes them to `xcodebuild` and `notarytool` and does not look for a notary profile. It still requires the Developer ID Application certificate in a keychain, because the DMG is signed with `codesign`.
 
 ## 5. Running the release
 
@@ -97,3 +97,31 @@ To build your own copy:
 2. Change `teamID` in `scripts/ExportOptions-DeveloperID.plist` to your Team ID.
 3. Create an App ID for your bundle identifier with the MusicKit app service, as in section 2.
 4. Follow sections 3 to 5 with your own account.
+
+## 8. Releasing from GitHub Actions
+
+`.github/workflows/release.yml` builds, signs and notarises the DMG on a GitHub-hosted macOS runner and attaches it to a GitHub release.
+
+The job runs only when the repository is public (`github.event.repository.visibility == 'public'`). The repository is private for now, and macOS runner minutes are billed on a private repository, so a tag push does nothing until then.
+
+### Secrets
+
+You add these five secrets yourself in the repository settings (Settings, Secrets and variables, Actions). Nothing in the workflow or an agent sets them.
+
+| Secret | How to make it |
+|--------|----------------|
+| `DEVELOPER_ID_P12_BASE64` | In Keychain Access, open My Certificates, right-click the Developer ID Application certificate, choose Export, and save a `.p12` with a password. Then run `base64 -i DeveloperID.p12 \| pbcopy` and paste the result. |
+| `DEVELOPER_ID_P12_PASSWORD` | The password you set when exporting the `.p12`. |
+| `ASC_KEY_P8_BASE64` | The App Store Connect API key from section 4: `base64 -i AuthKey_XXXXXXXXXX.p8 \| pbcopy`. |
+| `ASC_KEY_ID` | The Key ID shown next to the key. |
+| `ASC_ISSUER_ID` | The Issuer ID shown on the Team Keys page. |
+
+Delete the exported `.p12` once the secret is saved.
+
+### Releasing
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+A tag push builds version `1.0.0` (the tag without its `v`), creates the release `Crossplay 1.0.0` with generated notes and uploads the DMG. To test the pipeline without publishing, run the workflow by hand from the Actions tab and enter a version: a manual run builds and notarises but skips the release upload.

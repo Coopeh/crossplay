@@ -64,11 +64,10 @@ if [[ "${ALLOW_DIRTY:-0}" != 1 && -n "$(git status --porcelain)" ]]; then
 fi
 command -v xcodegen >/dev/null || fail "xcodegen is not installed (brew install xcodegen)"
 command -v hdiutil >/dev/null || fail "hdiutil is not available"
-if (( ! use_api_key )); then
-  identities=$(security find-identity -v -p codesigning)
-  [[ "$identities" == *"Developer ID Application"* ]] \
-    || fail "no Developer ID Application identity in the keychain"
-fi
+# The DMG is signed with the identity even when the API key handles the rest.
+identities=$(security find-identity -v -p codesigning)
+[[ "$identities" == *"Developer ID Application"* ]] \
+  || fail "no Developer ID Application identity in the keychain"
 if (( ! skip_notarize )); then
   # A cheap authenticated call proves the profile or key works.
   xcrun notarytool history "${notary_args[@]}" >/dev/null 2>&1 \
