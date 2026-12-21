@@ -26,7 +26,7 @@ struct MirrorEngineMusicTests {
         _ = h.spotify(.paused, position: 31)
         let actions = h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 31))
         #expect(actions == [.setMusicPosition(31), .muteSpotify, .pauseMusic])
-        #expect(h.spotify(.playing, position: 31) == [.resumeMusic])
+        #expect(h.spotify(.playing, position: 31) == [.resumeMusic, .setMusicPosition(31)])
     }
 
     // Rule 11

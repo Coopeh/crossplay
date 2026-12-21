@@ -22,7 +22,8 @@ actor SpotifyVolumeGuard {
         self.spotify = spotify
     }
 
-    var isMuted: Bool { defaults.bool(forKey: Self.mutedFlagKey) }
+    /// Readable without awaiting: `UserDefaults` is thread-safe.
+    nonisolated var isMuted: Bool { UserDefaults.standard.bool(forKey: Self.mutedFlagKey) }
 
     /// Saves the volume, zero included, only when the flag is clear, so a second mute never overwrites
     /// the user's real volume with 0 and a stale saved volume is never restored. Sets the flag, then mutes.
@@ -35,28 +36,43 @@ actor SpotifyVolumeGuard {
         try await spotify.setVolume(0)
     }
 
+    enum RestoreResult: Sendable {
+        case restored, notNeeded
+        /// The flag is still set: the caller must try again at the next restore point.
+        case deferred
+    }
+
     /// Sets the saved volume, reads it back, and clears the flag only when the read-back matches.
-    /// When Spotify is not running the flag stays set, and the launch rule restores later.
-    func restore() async {
+    /// While Spotify plays to another device the volume belongs to that device, so nothing is set and
+    /// the restore is deferred. When Spotify is not running the flag stays set, and the launch rule
+    /// restores later.
+    func restore() async -> RestoreResult {
         await acquire()
         defer { release() }
-        guard isMuted else { return }
+        guard isMuted else { return .notNeeded }
         guard let saved = defaults.object(forKey: Self.savedVolumeKey) as? Int else {
             defaults.set(false, forKey: Self.mutedFlagKey)
-            return
+            return .restored
+        }
+        if let current = try? await spotify.snapshot(), current.state == .playing, !current.outputActive {
+            DiagnosticsLog.log("volume restore deferred: Spotify plays to another device")
+            return .deferred
         }
         do {
             try await spotify.setVolume(saved)
             let readBack = try await spotify.volume()
-            if abs(readBack - saved) <= Self.readBackTolerance {
-                defaults.set(false, forKey: Self.mutedFlagKey)
-            } else {
+            guard abs(readBack - saved) <= Self.readBackTolerance else {
                 Self.logger.error("Spotify volume read back \(readBack), expected \(saved); flag kept")
+                return .deferred
             }
+            defaults.set(false, forKey: Self.mutedFlagKey)
+            return .restored
         } catch ScriptError.notRunning {
             Self.logger.info("Spotify is not running; volume restores when it launches")
+            return .deferred
         } catch {
             Self.logger.error("volume restore failed: \(String(describing: error), privacy: .public)")
+            return .deferred
         }
     }
 

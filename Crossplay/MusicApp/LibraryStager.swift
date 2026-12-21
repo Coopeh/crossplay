@@ -35,7 +35,9 @@ actor LibraryStager {
 
     private let scripts: ScriptRunner
     private var refs: [String: MusicTrackRef] = [:]
-    private var playlistID: String?
+    /// The cloud library id (`p.…`) of the "Spotify Mirror" playlist, remembered across launches.
+    private static let playlistIDKey = "spotifyMirrorPlaylistID"
+    private var playlistID: String? = UserDefaults.standard.string(forKey: LibraryStager.playlistIDKey)
     private var playlistTask: Task<String, Error>?
 
     init(scripts: ScriptRunner) {
@@ -68,6 +70,7 @@ actor LibraryStager {
 
         let deadline = ContinuousClock.now + Self.pollTimeout
         repeat {
+            try Task.checkCancellation()
             try await Task.sleep(for: Self.pollInterval)
             polls += 1
             if let found = try await lookup(song, &disambiguation) {
@@ -167,16 +170,44 @@ actor LibraryStager {
         let start = ContinuousClock.now
         try await AppleMusicLibraryAPI.addSong(id: id)
         DiagnosticsLog.log("stage \(id): library add ok in \(DiagnosticsLog.elapsed(since: start))")
-        let playlist = try await mirrorPlaylistID()
-        DiagnosticsLog.log("stage \(id): playlist \(playlist) after \(DiagnosticsLog.elapsed(since: start))")
+        // The playlist is bookkeeping (and its first lookup pages every playlist), so it runs beside the
+        // wait for the song to appear. A cancelled resolve does not cancel it.
+        Task { await addToPlaylist(song, start: start) }
+    }
+
+    /// The playlist is bookkeeping: a failure here is logged and never fails the staging, which goes on
+    /// to wait for the song in the library.
+    private func addToPlaylist(_ song: Song, start: ContinuousClock.Instant) async {
+        let id = song.id.rawValue
         do {
-            try await AppleMusicLibraryAPI.addSong(id: id, toPlaylist: playlist)
+            try await addToMirrorPlaylist(id)
             DiagnosticsLog.log("stage \(id): playlist add ok after \(DiagnosticsLog.elapsed(since: start))")
-        } catch LibraryAPIError.http(let status) where Self.alreadyInPlaylistStatuses.contains(status) {
-            // These statuses also come from genuine server errors, so suppress them only when Music.app
-            // confirms the playlist already holds the song.
-            guard await playlistContains(song) else { throw LibraryAPIError.http(status: status) }
-            DiagnosticsLog.log("stage \(id): playlist add HTTP \(status); playlist already holds the song")
+        } catch is CancellationError {
+            return
+        } catch {
+            // These statuses also come from a song the playlist already holds, so say so only when
+            // Music.app confirms it.
+            if case LibraryAPIError.http(let status) = error, Self.alreadyInPlaylistStatuses.contains(status),
+                await playlistContains(song)
+            {
+                DiagnosticsLog.log("stage \(id): playlist add HTTP \(status); playlist already holds the song")
+            } else if case LibraryAPIError.http(let status) = error {
+                DiagnosticsLog.log("stage \(id): playlist add failed HTTP \(status); continuing")
+            } else {
+                DiagnosticsLog.log("stage \(id): playlist add failed: \(error); continuing")
+            }
+        }
+    }
+
+    /// A 404 means the remembered playlist is gone: forget it, look it up again once and retry.
+    private func addToMirrorPlaylist(_ songID: String) async throws {
+        do {
+            try await AppleMusicLibraryAPI.addSong(id: songID, toPlaylist: try await mirrorPlaylistID())
+        } catch LibraryAPIError.http(status: 404) {
+            DiagnosticsLog.log("stage \(songID): playlist add HTTP 404; looking the playlist up again")
+            playlistID = nil
+            UserDefaults.standard.removeObject(forKey: Self.playlistIDKey)
+            try await AppleMusicLibraryAPI.addSong(id: songID, toPlaylist: try await mirrorPlaylistID())
         }
     }
 
@@ -203,6 +234,7 @@ actor LibraryStager {
         do {
             let id = try await task.value
             playlistID = id
+            UserDefaults.standard.set(id, forKey: Self.playlistIDKey)
             playlistTask = nil
             return id
         } catch {
@@ -212,9 +244,7 @@ actor LibraryStager {
     }
 
     private static func findOrCreatePlaylist() async throws -> String {
-        var request = MusicLibraryRequest<Playlist>()
-        request.filter(matching: \.name, equalTo: playlistName)
-        if let existing = try await request.response().items.first?.id.rawValue { return existing }
+        if let existing = try await AppleMusicLibraryAPI.findPlaylist(named: playlistName) { return existing }
         return try await AppleMusicLibraryAPI.createPlaylist(name: playlistName)
     }
 }

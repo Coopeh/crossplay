@@ -6,6 +6,15 @@ import os
 /// Reads and controls Spotify through AppleScript and publishes its playback as a stream of snapshots.
 /// Every snapshot, whether triggered by a Spotify notification, Spotify launching or quitting, or a
 /// change in Core Audio output, is a fresh read.
+/// How often, and what, `SpotifyClient` reads on its own while nothing notifies it.
+enum SpotifyWatch: Sendable, Equatable {
+    case off
+    /// A full snapshot once a second, to see seeks.
+    case position
+    /// Core Audio's output flag once a second, with no Apple Events; a snapshot when it reads active.
+    case output
+}
+
 actor SpotifyClient {
     nonisolated let updates: AsyncStream<SpotifyPlayback>
     /// Yields each time the Spotify app launches.
@@ -15,8 +24,17 @@ actor SpotifyClient {
     private let scripts: ScriptRunner
     private var observers: [Task<Void, Never>] = []
     private var settleTask: Task<Void, Never>?
+    /// True from holding a snapshot until its re-read runs or a newer refresh replaces it.
+    private var settlePending = false
+    private var lastPublished: SpotifyPlayback?
+    private var watch = SpotifyWatch.off
+    private var watchTask: Task<Void, Never>?
     private var audioOutput: SpotifyAudioOutput?
     private static let bundleID = ScriptRunner.spotifyBundleID
+    private static let pollInterval = Duration.seconds(1)
+    /// In `.position` mode the cheap output read runs this often between the full snapshots.
+    private static let outputCheckInterval = Duration.milliseconds(250)
+    private static let outputChecksPerSnapshot = 4
     private static let logger = Logger(subsystem: "gs.ed.crossplay", category: "spotify")
 
     private static let snapshotScript = """
@@ -59,8 +77,52 @@ actor SpotifyClient {
         observers.forEach { $0.cancel() }
         observers = []
         settleTask?.cancel()
+        settlePending = false
+        setWatch(.off)
         audioOutput?.stop()
         audioOutput = nil
+    }
+
+    /// Spotify posts nothing when the position jumps within a track, and Core Audio's output listener
+    /// does not fire reliably when playback moves to or from a Connect device, so these reads run on a
+    /// timer. Both publish through the same path as notifications. Idempotent.
+    func setWatch(_ mode: SpotifyWatch) {
+        guard mode != watch else { return }
+        watch = mode
+        watchTask?.cancel()
+        watchTask = nil
+        guard mode != .off else { return }
+        let interval = mode == .position ? Self.outputCheckInterval : Self.pollInterval
+        watchTask = Task { [weak self] in
+            var tick = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled else { return }
+                tick += 1
+                await self?.watchTick(mode, fullSnapshot: tick % Self.outputChecksPerSnapshot == 0)
+            }
+        }
+    }
+
+    /// Skipped while a settle re-read is pending, because a refresh would cancel the hold every tick.
+    /// `.position` takes a full snapshot every `outputChecksPerSnapshot` ticks and, between them, reads
+    /// only Core Audio so playback moving to a Connect device is seen within a quarter of a second.
+    private func watchTick(_ mode: SpotifyWatch, fullSnapshot: Bool) async {
+        guard !settlePending else { return }
+        switch mode {
+        case .off:
+            return
+        case .position:
+            if fullSnapshot {
+                await refresh(source: .poll)
+            } else if let last = lastPublished, last.state == .playing, last.outputActive,
+                SpotifyAudioOutput.isOutputActive() == false
+            {
+                await refresh(source: .outputPoll)
+            }
+        case .output:
+            if SpotifyAudioOutput.isOutputActive() == true { await refresh(source: .outputPoll) }
+        }
     }
 
     // MARK: Reads and commands
@@ -103,7 +165,8 @@ actor SpotifyClient {
 
     /// What caused a snapshot to be taken, for the diagnostics log.
     enum SnapshotSource: String {
-        case notification, launch, terminate
+        case notification, launch, terminate, poll
+        case outputPoll = "output-poll"
         case audioListener = "audio-listener"
         case settle = "settle-reread"
     }
@@ -130,31 +193,59 @@ actor SpotifyClient {
     }
 
     /// Publishes a snapshot. A playing snapshot whose output reads 0 is held for the settle delay and
-    /// re-read, because Core Audio output starts a moment after playback.
+    /// re-read, because Core Audio output starts a moment after playback. Output dropping mid-song is
+    /// not held: output was already running, so it is a move to a Connect device, not a late start.
     private func refresh(source: SnapshotSource) async {
         settleTask?.cancel()
+        settlePending = false
         guard let current = await readForPublishing() else { return }
+        // Spotify's AppleScript briefly reads stopped while playback hands over to another device.
+        if current.state == .stopped, lastPublished?.state == .playing,
+            ScriptRunner.isRunning(Self.bundleID)
+        {
+            hold(current, source: source, reason: "stopped right after playing")
+            return
+        }
         if current.state == .playing, !current.outputActive {
-            DiagnosticsLog.log("spotify snapshot held (\(source.rawValue)): \(Self.describe(current)); re-read in \(SpotifyAudioOutput.settleDelay) s")
-            settleTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(SpotifyAudioOutput.settleDelay))
-                guard !Task.isCancelled else {
-                    DiagnosticsLog.log("spotify settle re-read cancelled")
-                    return
-                }
-                await self?.publishSnapshot(source: .settle)
+            if let last = lastPublished, last.state == .playing, last.outputActive,
+                last.track?.id == current.track?.id
+            {
+                publish(current, source: source, note: "output dropped mid-track, no hold")
+                return
             }
+            hold(current, source: source, reason: nil)
             return
         }
         publish(current, source: source)
+    }
+
+    /// Withholds a snapshot that may be a transient and publishes a fresh read after the settle delay,
+    /// whatever it says.
+    private func hold(_ held: SpotifyPlayback, source: SnapshotSource, reason: String?) {
+        DiagnosticsLog.log("spotify snapshot held (\(source.rawValue)): \(reason.map { $0 + ": " } ?? "")\(Self.describe(held)); re-read in \(SpotifyAudioOutput.settleDelay) s")
+        settlePending = true
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(SpotifyAudioOutput.settleDelay))
+            guard !Task.isCancelled else {
+                DiagnosticsLog.log("spotify settle re-read cancelled")
+                return
+            }
+            await self?.settleElapsed()
+        }
+    }
+
+    private func settleElapsed() async {
+        settlePending = false
+        await publishSnapshot(source: .settle)
     }
 
     private func publishSnapshot(source: SnapshotSource) async {
         if let current = await readForPublishing() { publish(current, source: source) }
     }
 
-    private func publish(_ playback: SpotifyPlayback, source: SnapshotSource) {
-        DiagnosticsLog.log("spotify snapshot published (\(source.rawValue)): \(Self.describe(playback))")
+    private func publish(_ playback: SpotifyPlayback, source: SnapshotSource, note: String? = nil) {
+        lastPublished = playback
+        DiagnosticsLog.log("spotify snapshot published (\(source.rawValue)): \(note.map { $0 + ": " } ?? "")\(Self.describe(playback))")
         continuation.yield(playback)
     }
 
