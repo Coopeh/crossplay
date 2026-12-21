@@ -1,0 +1,306 @@
+import CrossplayCore
+import Foundation
+import MusicKit
+import Observation
+import os
+
+/// Runs the mirror: feeds events to the pure `MirrorEngine`, performs its actions on the clients, and
+/// feeds the results back as events.
+@MainActor @Observable
+final class MirrorCoordinator {
+    private(set) var status: MirrorStatus = .off
+    private(set) var currentTrack: SpotifyTrack?
+    private(set) var isEnabled = false
+
+    @ObservationIgnored private var engine = MirrorEngine()
+    @ObservationIgnored private let scripts = ScriptRunner()
+    @ObservationIgnored private let spotify: SpotifyClient
+    @ObservationIgnored private let music: MusicClient
+    @ObservationIgnored private let matcher = CatalogSearchMatcher()
+    @ObservationIgnored private let stager: LibraryStager
+    @ObservationIgnored private let volume: SpotifyVolumeGuard
+    @ObservationIgnored private let jobs: AsyncStream<Job>
+    @ObservationIgnored private let jobSink: AsyncStream<Job>.Continuation
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var resolveTasks: [String: (token: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var timeoutTask: Task<Void, Never>?
+    /// Bumped each time the engine emits a volume restore, which drops any mute still queued before it.
+    @ObservationIgnored private var muteEpoch = 0
+    @ObservationIgnored private var started = false
+    private static let launchRestoreAttempts = 5
+    private static let logger = Logger(subsystem: "gs.ed.crossplay", category: "mirror")
+
+    /// Actions run one at a time in the order the engine emitted them. A barrier resumes once every
+    /// job before it has finished.
+    private enum Job: Sendable {
+        case action(MirrorAction, muteEpoch: Int)
+        case barrier(CheckedContinuation<Void, Never>)
+    }
+
+    init() {
+        spotify = SpotifyClient(scripts: scripts)
+        music = MusicClient(scripts: scripts)
+        stager = LibraryStager(scripts: scripts)
+        volume = SpotifyVolumeGuard(spotify: spotify)
+        (jobs, jobSink) = AsyncStream.makeStream()
+    }
+
+    /// Starts observing Spotify and Music.app and running actions. Safe to call once.
+    func start() {
+        guard !started else { return }
+        started = true
+        let spotifyUpdates = spotify.updates
+        let musicEvents = music.events
+        let launches = spotify.launches
+        let queue = jobs
+        tasks = [
+            Task { [weak self] in
+                for await playback in spotifyUpdates { self?.receive(playback) }
+            },
+            Task { [weak self] in
+                for await event in musicEvents { await self?.receive(event) }
+            },
+            Task { [weak self] in
+                for await _ in launches { await self?.restoreStaleVolume() }
+            },
+            Task { [weak self] in
+                for await job in queue {
+                    switch job {
+                    case .action(let action, let epoch): await self?.perform(action, muteEpoch: epoch)
+                    case .barrier(let continuation): continuation.resume()
+                    }
+                }
+            },
+        ]
+        Task {
+            await spotify.start()
+            await music.start()
+            if ScriptRunner.isRunning(ScriptRunner.spotifyBundleID) { await restoreStaleVolume() }
+        }
+    }
+
+    // MARK: Menu commands
+
+    func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled else { return }
+        isEnabled = enabled
+        guard enabled else {
+            feed(.disabled)
+            return
+        }
+        Task { await beginMirroring() }
+    }
+
+    func requestMusicAuthorization() async {
+        let result = await MusicAuthorization.request()
+        if result == .authorized, isEnabled { feed(.enabled) }
+    }
+
+    /// Disables the mirror and waits for its cleanup actions (restore volume, pause Music) to run,
+    /// behind everything already queued so none can land after them.
+    func shutdown() async {
+        isEnabled = false
+        enqueue(process(.disabled))
+        await withCheckedContinuation { jobSink.yield(.barrier($0)) }
+        jobSink.finish()
+        tasks.forEach { $0.cancel() }
+        await spotify.stop()
+        await music.stop()
+    }
+
+    // MARK: Events
+
+    private func process(_ event: MirrorEvent) -> [MirrorAction] {
+        let before = engine.status
+        let result = engine.handle(event, at: .now)
+        status = engine.status
+        DiagnosticsLog.log("engine event: \(event) -> actions \(result); status \(before) -> \(engine.status); current=\(engine.currentTrackID ?? "-") mirroring=\(engine.isMirroring)")
+        return result
+    }
+
+    private func feed(_ event: MirrorEvent) {
+        enqueue(process(event))
+    }
+
+    private func enqueue(_ actions: [MirrorAction]) {
+        for action in actions {
+            jobSink.yield(.action(action, muteEpoch: muteEpoch))
+            if action == .restoreSpotifyVolume { muteEpoch += 1 }
+        }
+    }
+
+    private func receive(_ playback: SpotifyPlayback) {
+        currentTrack = playback.state == .stopped ? nil : playback.track
+        feed(.spotify(playback))
+    }
+
+    /// Attaches what the engine needs to tell a natural end from a skip: a fresh Spotify position, only
+    /// while Spotify is still on the mirrored track (a later track's position would mean "not ended"),
+    /// and, when Music.app moved to another track, which way it moved.
+    private func receive(_ event: MusicClient.Event) async {
+        guard isEnabled else { return }
+        var position: Double?
+        if let snapshot = try? await spotify.snapshot(), snapshot.state != .stopped,
+            snapshot.track?.id == engine.currentTrackID
+        {
+            position = snapshot.estimatedPosition(at: .now)
+        }
+        var direction = SkipDirection.unknown
+        if event.state == .playing, let mirrored = engine.mirroredPersistentIDHex,
+            let new = event.persistentIDHex, new != mirrored
+        {
+            direction = await music.direction(from: mirrored, to: new)
+        }
+        DiagnosticsLog.log("music event: \(event.state.rawValue) id=\(event.persistentIDHex ?? "-"); attached spotifyPosition=\(position.map { String(format: "%.1f", $0) } ?? "nil") direction=\(direction)")
+        feed(.music(
+            state: event.state, persistentIDHex: event.persistentIDHex,
+            spotifyPositionSeconds: position, direction: direction))
+    }
+
+    /// Spotify launched (or the app started) with the muted flag still set and the mirror off: restore.
+    /// A launching Spotify may not answer AppleScript yet, so this retries briefly.
+    private func restoreStaleVolume() async {
+        for _ in 0..<Self.launchRestoreAttempts {
+            guard !isEnabled, await volume.isMuted else { return }
+            await volume.restore()
+            guard await volume.isMuted else { return }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    /// Asks for the permissions first and only then enables the engine, so Spotify events cannot start
+    /// resolving while a permission prompt is still open.
+    private func beginMirroring() async {
+        var authorization = MusicAuthorization.currentStatus
+        if authorization == .notDetermined { authorization = await MusicAuthorization.request() }
+        let spotifyID = ScriptRunner.spotifyBundleID
+        let spotifyDenied = await scripts.permission(for: spotifyID, ask: true) == .denied
+        guard isEnabled else { return }
+        feed(.enabled)
+        if authorization != .authorized {
+            feed(.permission(.appleMusicAccess))
+        } else if spotifyDenied {
+            feed(.permission(.automation(bundleID: spotifyID)))
+        } else if let snapshot = try? await spotify.snapshot(), isEnabled {
+            receive(snapshot)
+        }
+    }
+
+    // MARK: Actions
+
+    private func perform(_ action: MirrorAction, muteEpoch epoch: Int) async {
+        DiagnosticsLog.log("action start: \(action)")
+        switch action {
+        case .resolve(let track):
+            startResolving(track)
+        case .startMusicTimeout(let id, let seconds):
+            timeoutTask?.cancel()
+            timeoutTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
+                self?.feed(.musicStartTimedOut(spotifyID: id))
+            }
+        case .playMusic(let ref, let position):
+            await attempt("play in Music") { try await self.music.play(ref, from: position) }
+        case .setMusicPosition(let position):
+            await attempt("set Music position") { try await self.music.setPosition(position) }
+        case .pauseMusic:
+            await attempt("pause Music") { try await self.music.pause() }
+        case .resumeMusic:
+            await attempt("resume Music") { try await self.music.resume() }
+        case .muteSpotify:
+            guard epoch == muteEpoch else {
+                DiagnosticsLog.log("action dropped: muteSpotify queued before a restore")
+                return
+            }
+            await attempt("mute Spotify") { try await self.volume.mute() }
+        case .restoreSpotifyVolume:
+            await volume.restore()
+            DiagnosticsLog.log("action done: restoreSpotifyVolume; flag muted=\(await volume.isMuted)")
+        case .forwardToSpotify(let command):
+            await attempt("forward \(command) to Spotify") {
+                switch command {
+                case .play: try await self.spotify.play()
+                case .pause: try await self.spotify.pause()
+                case .next: try await self.spotify.nextTrack()
+                case .previous: try await self.spotify.previousTrack()
+                }
+            }
+        }
+    }
+
+    /// Runs `body`; an Automation denial blocks the mirror, other failures are logged.
+    private func attempt(_ label: String, _ body: () async throws -> Void) async {
+        let start = ContinuousClock.now
+        do {
+            try await body()
+            DiagnosticsLog.log("action done: \(label) in \(DiagnosticsLog.elapsed(since: start))")
+        } catch ScriptError.permissionDenied(let bundleID) {
+            DiagnosticsLog.log("action failed: \(label): automation denied for \(bundleID)")
+            feed(.permission(.automation(bundleID: bundleID)))
+        } catch ScriptError.notRunning {
+            DiagnosticsLog.log("action failed: \(label): target app is not running")
+        } catch {
+            DiagnosticsLog.log("action failed: \(label) after \(DiagnosticsLog.elapsed(since: start)): \(error)")
+        }
+    }
+
+    // MARK: Resolving
+
+    private func startResolving(_ track: SpotifyTrack) {
+        resolveTasks[track.id]?.task.cancel()
+        let token = UUID()
+        let task = Task { [weak self] in
+            await self?.resolve(track)
+            self?.finishResolving(track.id, token: token)
+        }
+        resolveTasks[track.id] = (token, task)
+    }
+
+    /// Drops a finished entry, unless a newer resolve for the same track has replaced it.
+    private func finishResolving(_ trackID: String, token: UUID) {
+        if resolveTasks[trackID]?.token == token { resolveTasks[trackID] = nil }
+    }
+
+    /// The engine clears its track on Connect, stop, disable and block, so a result for a song
+    /// Spotify has left (or that the mirror no longer follows) is never current.
+    private func isCurrent(_ trackID: String) -> Bool {
+        engine.currentTrackID == trackID && !Task.isCancelled
+    }
+
+    private func resolve(_ track: SpotifyTrack) async {
+        let start = ContinuousClock.now
+        DiagnosticsLog.log("resolve start: \(track.id) \"\(track.title)\" by \(track.artist)")
+        defer { DiagnosticsLog.log("resolve end: \(track.id) after \(DiagnosticsLog.elapsed(since: start)); current=\(isCurrent(track.id))") }
+        do {
+            guard MusicAuthorization.currentStatus == .authorized else {
+                if isCurrent(track.id) { feed(.permission(.appleMusicAccess)) }
+                return
+            }
+            guard let song = try await matcher.match(track) else {
+                if isCurrent(track.id) { feed(.unmatched(spotifyID: track.id)) }
+                return
+            }
+            guard isCurrent(track.id) else { return }
+            let ref = try await stager.stage(song) { await self.isCurrent(track.id) }
+            if isCurrent(track.id) { feed(.matched(spotifyID: track.id, ref)) }
+        } catch is CancellationError {
+            DiagnosticsLog.log("resolve cancelled: \(track.id)")
+            return
+        } catch ScriptError.permissionDenied(let bundleID) {
+            if isCurrent(track.id) { feed(.permission(.automation(bundleID: bundleID))) }
+        } catch {
+            DiagnosticsLog.log("resolve failed: \(track.id): \(error)")
+            if isCurrent(track.id) { feed(.failed(spotifyID: track.id, reason: Self.reason(for: error))) }
+        }
+    }
+
+    private static func reason(for error: Error) -> String {
+        switch error {
+        case StagingError.timedOut: "Apple Music did not add the song in time"
+        case let error as ScriptError: error.description
+        case let error as LibraryAPIError: error.description
+        default: error.localizedDescription
+        }
+    }
+}

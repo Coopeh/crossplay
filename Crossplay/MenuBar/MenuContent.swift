@@ -1,0 +1,70 @@
+import AppKit
+import CrossplayCore
+import SwiftUI
+
+struct MenuContent: View {
+    let coordinator: MirrorCoordinator
+
+    var body: some View {
+        Toggle("Mirror Spotify to Apple Music", isOn: Binding(
+            get: { coordinator.isEnabled },
+            set: { coordinator.setEnabled($0) }))
+        if let track = coordinator.currentTrack {
+            Text("\(track.title) by \(track.artist)")
+        }
+        if coordinator.isEnabled {
+            Text(statusText)
+        }
+        blockedButtons
+        Divider()
+        Button("Reveal diagnostics log") { revealLog() }
+        Button("Quit Crossplay") { NSApplication.shared.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+
+    @ViewBuilder
+    private var blockedButtons: some View {
+        if case .blocked(let reason) = coordinator.status {
+            switch reason {
+            case .appleMusicAccess:
+                Button("Allow Apple Music access") {
+                    Task { await coordinator.requestMusicAuthorization() }
+                }
+            case .automation:
+                Button("Open Automation settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+        }
+    }
+
+    private func revealLog() {
+        let url = DiagnosticsLog.fileURL
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            NSWorkspace.shared.open(url.deletingLastPathComponent())
+        }
+    }
+
+    private var statusText: String {
+        switch coordinator.status {
+        case .off: "Starting"
+        case .waitingForSpotify: "Waiting for Spotify"
+        case .matching: "Matching song"
+        case .staging: "Preparing in Apple Music"
+        case .playingInMusic: "Playing in Apple Music"
+        case .unmatched: "Unmatched, playing in Spotify"
+        case .spotifyConnect: "Spotify Connect"
+        case .error(let message): "Error: \(message)"
+        case .blocked(.appleMusicAccess): "Apple Music access needed"
+        case .blocked(.automation(let bundleID)): "Automation access to \(appName(bundleID)) needed. Allow it, then turn the mirror off and on."
+        }
+    }
+
+    private func appName(_ bundleID: String) -> String {
+        bundleID == ScriptRunner.spotifyBundleID ? "Spotify" : "Music"
+    }
+}
