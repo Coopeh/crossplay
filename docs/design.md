@@ -14,7 +14,7 @@ Crossplay is a macOS menu bar app. While its mirror is on, pressing play in Spot
 | Credentials | Spotify client credentials live in the Keychain, entered in Settings, which links to Spotify's developer dashboard and lists the values to enter. No shared key ships with the app, because a Spotify Personal-tier app is limited to five users. |
 | Off, quit, crash | Turning the mirror off restores Spotify's volume and pauses Music.app. Spotify's original volume is saved to disk before muting, and the next launch restores it if the app died while Spotify was muted. |
 | Platform | macOS 26 or later. Menu bar only (no Dock icon). Launch at login through `SMAppService`. |
-| Distribution | Developer ID signed and notarised, not sandboxed, Hardened Runtime with the Apple Events entitlement. DMG on GitHub Releases. A CI release workflow waits until the repo is public. Mac App Store is out of scope. |
+| Distribution | Developer ID signed and notarised, not sandboxed, Hardened Runtime with the Apple Events entitlement. DMG on GitHub Releases, built by `scripts/release.sh` ([signing.md](signing.md)). A CI release workflow waits until the repo is public. Mac App Store is out of scope. |
 | Name | Crossplay, bundle ID `gs.ed.crossplay`. "Spotify" stays out of the app's name. |
 | Licence | MIT. |
 
@@ -49,7 +49,7 @@ The code is organised by feature. `CrossplayCore` is a Swift package holding eve
 | `open location` | Opens the song in Music.app but leaves it paused, so it is no fallback. |
 | Sync Library off | Not tested. `MusicSubscription.current.hasCloudLibraryEnabled` (true in the spike) is the candidate signal; ED-1162 confirms it. |
 | Spotify Connect detection | Core Audio `kAudioProcessPropertyIsRunningOutput` for Spotify's process reads 1 while Spotify plays on this Mac and 0 while it plays to a Connect device. Paused also reads 0, so Crossplay treats "Spotify reports playing and its output reads 0" as Connect. |
-| MusicKit in a Developer ID build | Works. Requires the `com.apple.application-identifier` entitlement so signing embeds a provisioning profile; without it every request fails with `developerTokenRequestFailed`. Development builds also need the Mac registered as a device on the team. Gatekeeper rejects the export as "Unnotarized Developer ID" until ED-1161 notarises it. |
+| MusicKit in a Developer ID build | Works. Requires the `com.apple.application-identifier` entitlement so signing embeds a provisioning profile; without it every request fails with `developerTokenRequestFailed`. Development builds also need the Mac registered as a device on the team. An export that is not notarised is rejected by Gatekeeper as "Unnotarized Developer ID"; `scripts/release.sh` notarises and staples the app and DMG, and [signing.md](signing.md) covers the setup. |
 
 ## Known limits
 

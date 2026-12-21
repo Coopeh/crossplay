@@ -29,11 +29,15 @@ targets:
       path: Crossplay/Info.plist
       properties:
         LSUIElement: true
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSAppleEventsUsageDescription: Crossplay controls Spotify and Music to mirror playback.
         NSAppleMusicUsageDescription: Crossplay finds Spotify's current song in Apple Music and adds it to your library.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: gs.ed.crossplay
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
         DEVELOPMENT_TEAM: 6K6K2AM8QG
         CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES

@@ -22,6 +22,10 @@ Run the Crossplay scheme in Xcode (the project signs with a team, so set your ow
 
 Run the unit tests with `cd CrossplayCore && swift test`.
 
+## Building a release
+
+`scripts/release.sh` builds, signs, notarises and packages Crossplay as a DMG. Set up signing and notarisation first: [docs/signing.md](docs/signing.md).
+
 ## Troubleshooting
 
 Crossplay writes a diagnostics log to `~/Library/Logs/Crossplay/crossplay.log` (rotated to `crossplay.log.1` at 1 MB); open it from the menu with "Reveal diagnostics log".
