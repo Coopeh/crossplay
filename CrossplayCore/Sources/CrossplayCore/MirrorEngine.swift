@@ -23,6 +23,9 @@ public struct MirrorEngine: Sendable, Equatable {
         var expectedPlaying: Bool
         /// Oldest first. While any is unexpired, `music` events are echoes and yield nothing.
         var pending: [PendingCommand] = []
+        /// Spotify's position when Music.app was paused for a mirrored pause, to tell on resume whether
+        /// Spotify moved while paused.
+        var pausedAt: Double?
     }
 
     enum Stage: Equatable {
@@ -134,6 +137,7 @@ public struct MirrorEngine: Sendable, Equatable {
         if case .failed(lateStart: .some) = stage { return [.pauseMusic] }
         guard case .mirroring(var mirrored) = stage else { return [] }
         mirrored.expectedPlaying = false
+        mirrored.pausedAt = spotify?.estimatedPosition(at: now)
         mirrored.pending.append(.init(state: .paused, hex: mirrored.ref.persistentIDHex, at: now))
         stage = .mirroring(mirrored)
         return [.pauseMusic]

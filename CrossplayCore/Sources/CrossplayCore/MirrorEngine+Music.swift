@@ -33,6 +33,7 @@ extension MirrorEngine {
         var mirrored = Mirrored(ref: ref, expectedPlaying: spotifyPlaying)
         var actions: [MirrorAction] = [.setMusicPosition(position), .muteSpotify]
         if !spotifyPlaying {
+            mirrored.pausedAt = position
             mirrored.pending.append(.init(state: .paused, hex: ref.persistentIDHex, at: now))
             actions.append(.pauseMusic)
         }
@@ -77,6 +78,7 @@ extension MirrorEngine {
         case (_, true):
             guard mirrored.expectedPlaying, let ended else { return [] }
             mirrored.expectedPlaying = false
+            mirrored.pausedAt = spotifyPosition ?? spotify?.estimatedPosition(at: now)
             // Natural end: Spotify moves on itself (or repeats), so nothing is forwarded.
             return ended ? [] : [.forwardToSpotify(.pause)]
         case (_, false):

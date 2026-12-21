@@ -94,10 +94,15 @@ extension MirrorEngine {
             mirrored.expectedPlaying = true
             mirrored.pending.append(.init(state: .playing, hex: mirrored.ref.persistentIDHex, at: now))
             stage = .mirroring(mirrored)
-            // Music stayed where it paused, and a seek while paused may already be in an earlier paused
-            // snapshot, so it always follows Spotify's position.
-            guard let playback = spotify else { return [.resumeMusic] }
-            return [.resumeMusic, .setMusicPosition(playback.estimatedPosition(at: now))]
+            // Compare with where Music stopped, not with the last snapshot: a seek made while paused is
+            // already in the paused snapshots. A small move is left alone so resuming stays inaudible.
+            let pausedAt = mirrored.pausedAt
+            mirrored.pausedAt = nil
+            stage = .mirroring(mirrored)
+            guard let position = spotify?.estimatedPosition(at: now), let pausedAt,
+                abs(position - pausedAt) > Self.seekTolerance
+            else { return [.resumeMusic] }
+            return [.resumeMusic, .setMusicPosition(position)]
         default:
             return []
         }

@@ -60,6 +60,37 @@ struct MirrorEngineSeekTests {
         #expect(h.spotify(position: 100, after: 5) == [.resumeMusic, .setMusicPosition(100)])
     }
 
+    @Test("a small move while paused resumes without moving Music")
+    func smallMoveWhilePaused() {
+        var h = Harness.mirroring()
+        #expect(h.spotify(.paused, position: 30, after: 1) == [.pauseMusic])
+        #expect(h.spotify(.paused, position: 32, after: 1).isEmpty)
+        #expect(h.spotify(position: 32, after: 2) == [.resumeMusic])
+    }
+
+    @Test("a pause forwarded from Music records where it stopped")
+    func forwardedPauseThenSeek() {
+        var h = Harness.mirroring()
+        // The user pauses in Music.app; Crossplay forwards it and Spotify then reports paused.
+        #expect(
+            h.send(.music(state: .paused, persistentIDHex: hexA, spotifyPositionSeconds: 40), after: 10)
+                == [.forwardToSpotify(.pause)])
+        #expect(h.spotify(.paused, position: 40, after: 0.2).isEmpty)
+        #expect(h.spotify(.paused, position: 150, after: 1).isEmpty)
+        #expect(h.spotify(position: 150, after: 2) == [.resumeMusic, .setMusicPosition(150)])
+    }
+
+    @Test("Music started while Spotify is paused follows a seek made before the resume")
+    func seekAfterPausedStart() {
+        var h = Harness.staging()
+        #expect(h.spotify(.paused, position: 31, after: 1).isEmpty)
+        #expect(
+            h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 31))
+                == [.setMusicPosition(31), .muteSpotify, .pauseMusic])
+        #expect(h.spotify(.paused, position: 120, after: 1).isEmpty)
+        #expect(h.spotify(position: 120, after: 2) == [.resumeMusic, .setMusicPosition(120)])
+    }
+
     @Test("a seek published while paused still moves Music on resume")
     func seekPublishedWhilePaused() {
         var h = Harness.mirroring()

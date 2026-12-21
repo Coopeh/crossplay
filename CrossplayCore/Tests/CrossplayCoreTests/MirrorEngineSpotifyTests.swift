@@ -142,7 +142,7 @@ struct MirrorEngineSpotifyTests {
     func pauseResume() {
         var h = Harness.mirroring()
         #expect(h.spotify(.paused, position: 60) == [.pauseMusic])
-        #expect(h.spotify(.playing, position: 60) == [.resumeMusic, .setMusicPosition(60)])
+        #expect(h.spotify(.playing, position: 60) == [.resumeMusic])
     }
 
     @Test("Spotify pausing or resuming while not mirroring touches no Music action")

@@ -15,7 +15,7 @@ struct MirrorEngineEchoTests {
     func lateEchoesInOrder() {
         var h = Harness.mirroring()
         #expect(h.spotify(.paused, position: 60) == [.pauseMusic])
-        #expect(h.spotify(.playing, position: 60, after: 0.3) == [.resumeMusic, .setMusicPosition(60)])
+        #expect(h.spotify(.playing, position: 60, after: 0.3) == [.resumeMusic])
         #expect(h.send(music(.paused), after: 0.2).isEmpty)
         #expect(h.send(music(.playing), after: 0.1).isEmpty)
     }
