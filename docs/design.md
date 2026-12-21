@@ -58,4 +58,5 @@ The code is organised by feature. `CrossplayCore` is a Swift package holding eve
 - Spotify still streams its own audio while muted.
 - Adding a song to the library has a delay before Music.app can play it; the spike findings table records the measured delay.
 - Skip forward and skip back from Music.app media controls are forwarded to Spotify, by comparing the new track's position in the library with the mirrored one. Skip back in Music.app restarts the song when it is more than a few seconds in, which Crossplay does not forward.
+- Spotify repeat-one is not followed yet: the song ends in Music.app and Spotify stays muted and silent until the next track change (ED-1159).
 - Catalog search matching can pick a different version of a song when titles and lengths coincide. ISRC matching avoids this.
