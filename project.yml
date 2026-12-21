@@ -1,0 +1,51 @@
+name: Crossplay
+options:
+  bundleIdPrefix: gs.ed
+  deploymentTarget:
+    macOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+packages:
+  CrossplayCore:
+    path: CrossplayCore
+targets:
+  Crossplay:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - Crossplay
+    dependencies:
+      - package: CrossplayCore
+    entitlements:
+      path: Crossplay/Crossplay.entitlements
+      properties:
+        com.apple.security.automation.apple-events: true
+        com.apple.application-identifier: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
+        com.apple.developer.team-identifier: $(DEVELOPMENT_TEAM)
+    info:
+      path: Crossplay/Info.plist
+      properties:
+        LSUIElement: true
+        NSAppleEventsUsageDescription: Crossplay controls Spotify and Music to mirror playback.
+        NSAppleMusicUsageDescription: Crossplay finds Spotify's current song in Apple Music and adds it to your library.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: gs.ed.crossplay
+        DEVELOPMENT_TEAM: 6K6K2AM8QG
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: NO
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Crossplay/Crossplay.entitlements
+schemes:
+  Crossplay:
+    build:
+      targets:
+        Crossplay: all
+    run:
+      config: Debug
+    archive:
+      config: Release
