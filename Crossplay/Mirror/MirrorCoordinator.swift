@@ -88,7 +88,6 @@ final class MirrorCoordinator {
             feed(.disabled)
             return
         }
-        feed(.enabled)
         Task { await beginMirroring() }
     }
 
@@ -169,22 +168,22 @@ final class MirrorCoordinator {
         }
     }
 
+    /// Asks for the permissions first and only then enables the engine, so Spotify events cannot start
+    /// resolving while a permission prompt is still open.
     private func beginMirroring() async {
         var authorization = MusicAuthorization.currentStatus
         if authorization == .notDetermined { authorization = await MusicAuthorization.request() }
-        guard isEnabled else { return }
-        guard authorization == .authorized else {
-            feed(.permission(.appleMusicAccess))
-            return
-        }
         let spotifyID = ScriptRunner.spotifyBundleID
-        if await scripts.permission(for: spotifyID, ask: true) == .denied {
-            guard isEnabled else { return }
+        let spotifyDenied = await scripts.permission(for: spotifyID, ask: true) == .denied
+        guard isEnabled else { return }
+        feed(.enabled)
+        if authorization != .authorized {
+            feed(.permission(.appleMusicAccess))
+        } else if spotifyDenied {
             feed(.permission(.automation(bundleID: spotifyID)))
-            return
+        } else if let snapshot = try? await spotify.snapshot(), isEnabled {
+            receive(snapshot)
         }
-        guard isEnabled, let snapshot = try? await spotify.snapshot() else { return }
-        receive(snapshot)
     }
 
     // MARK: Actions

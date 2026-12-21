@@ -51,7 +51,7 @@ struct MenuContent: View {
 
     private var statusText: String {
         switch coordinator.status {
-        case .off: "Off"
+        case .off: "Starting"
         case .waitingForSpotify: "Waiting for Spotify"
         case .matching: "Matching song"
         case .staging: "Preparing in Apple Music"
