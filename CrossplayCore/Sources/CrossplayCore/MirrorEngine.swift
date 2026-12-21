@@ -121,8 +121,10 @@ public struct MirrorEngine: Sendable, Equatable {
         current = nil
     }
 
-    /// Stops Music.app when it plays a mirrored track, leaving the mirror state to the caller.
+    /// Stops Music.app when it plays, or has been asked to play, a mirrored track, leaving the mirror state to the caller.
     mutating func pauseIfMirroring(at now: Date) -> [MirrorAction] {
+        // Music.app may already be playing a song Crossplay asked for but has not yet confirmed.
+        if case .staging = stage { return [.pauseMusic] }
         guard case .mirroring(var mirrored) = stage else { return [] }
         mirrored.expectedPlaying = false
         mirrored.pending.append(.init(state: .paused, hex: mirrored.ref.persistentIDHex, at: now))

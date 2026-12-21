@@ -118,6 +118,27 @@ struct MirrorEngineEchoTests {
         #expect(h.send(music(.playing)).isEmpty)
     }
 
+    // Teardown while staging
+    @Test("tearing down between the play request and Music's confirmation pauses Music")
+    func teardownWhileStaging() {
+        var disabled = Harness.staging()
+        #expect(disabled.send(.disabled) == [.pauseMusic])
+        var connect = Harness.staging()
+        #expect(connect.spotify(output: false) == [.pauseMusic])
+        var blocked = Harness.staging()
+        #expect(blocked.send(.permission(.appleMusicAccess)) == [.pauseMusic])
+        var stopped = Harness.staging()
+        #expect(stopped.spotify(.stopped) == [.pauseMusic])
+    }
+
+    @Test("a new track while staging pauses the song that was requested")
+    func newTrackWhileStaging() {
+        var h = Harness.staging()
+        let next = makeTrack("t2")
+        #expect(h.spotify(track: next, position: 0) == [.pauseMusic, .resolve(next)])
+        #expect(h.send(music(.playing)).isEmpty)
+    }
+
     // Coordinator-facing state
     @Test("the engine reports the current and mirrored track")
     func exposesState() {
