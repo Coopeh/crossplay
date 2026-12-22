@@ -9,6 +9,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section { header }
             Section("Spotify") {
                 LabeledContent("Status") { Text(statusText) }
                 TextField("Client ID", text: $clientIDText)
@@ -28,6 +29,29 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 460)
         .onAppear { clientIDText = account.clientID }
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .frame(width: 64, height: 64)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Crossplay").font(.title2.weight(.semibold))
+                Text("Plays what Spotify plays in Apple Music.")
+                    .foregroundStyle(.secondary)
+                Text(versionText).font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "Version \(version) (\(build))"
     }
 
     @ViewBuilder
