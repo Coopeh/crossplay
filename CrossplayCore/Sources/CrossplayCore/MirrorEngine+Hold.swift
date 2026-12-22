@@ -31,10 +31,12 @@ extension MirrorEngine {
         case .paused where sameTrack:
             // Crossplay's own pause; the first one read after the hold began confirms it.
             if !held.confirmed {
-                if playback.capturedAt >= held.startedAt { hold?.confirmed = true }
-                return .handled([])
+                guard playback.capturedAt >= held.startedAt else { return .handled([]) }
+                hold?.confirmed = true
             }
-            // A move while paused is the user's seek: the song starts and Spotify resumes from there.
+            // Where Spotify paused, or was moved to while paused, is where the song starts and Spotify
+            // resumes. The hold's own position is an estimate that can predate a seek, which Spotify
+            // posts no event for.
             guard abs(playback.positionSeconds - held.position) > Self.seekTolerance else { return .handled([]) }
             hold?.position = playback.positionSeconds
             if case .staging = stage { return .handled([.setMusicPosition(playback.positionSeconds)]) }
