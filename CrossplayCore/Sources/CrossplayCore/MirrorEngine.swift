@@ -6,6 +6,8 @@ public struct MirrorEngine: Sendable, Equatable {
     public static let startTimeoutSeconds = 10.0
     /// Within this many seconds of the end of the mirrored track, Music.app stopping means it ended.
     static let endTolerance = 3.0
+    /// A Spotify position this many seconds off the extrapolated one is a seek, not clock drift.
+    static let seekTolerance = 3.0
     /// How long Music.app has to echo a command before the echo is no longer expected.
     static let echoWindow = 2.0
 
@@ -21,6 +23,9 @@ public struct MirrorEngine: Sendable, Equatable {
         var expectedPlaying: Bool
         /// Oldest first. While any is unexpired, `music` events are echoes and yield nothing.
         var pending: [PendingCommand] = []
+        /// Spotify's position when Music.app was paused for a mirrored pause, to tell on resume whether
+        /// Spotify moved while paused.
+        var pausedAt: Double?
     }
 
     enum Stage: Equatable {
@@ -80,6 +85,9 @@ public struct MirrorEngine: Sendable, Equatable {
             return active ? handleFailure(id, status: .error(reason)) : []
         case .musicStartTimedOut(let id):
             return active ? handleTimeout(id) : []
+        case .spotifyVolumeRestoreDeferred:
+            if enabled { spotifyMuted = true }
+            return []
         case .permission(let reason):
             return block(reason, at: now)
         }
@@ -129,6 +137,7 @@ public struct MirrorEngine: Sendable, Equatable {
         if case .failed(lateStart: .some) = stage { return [.pauseMusic] }
         guard case .mirroring(var mirrored) = stage else { return [] }
         mirrored.expectedPlaying = false
+        mirrored.pausedAt = spotify?.estimatedPosition(at: now)
         mirrored.pending.append(.init(state: .paused, hex: mirrored.ref.persistentIDHex, at: now))
         stage = .mirroring(mirrored)
         return [.pauseMusic]
@@ -154,9 +163,10 @@ public struct MirrorEngine: Sendable, Equatable {
 
     private mutating func handleMatched(_ id: String, _ ref: MusicTrackRef, at now: Date) -> [MirrorAction] {
         guard case .resolving = stage, let current, current.id == id else { return [] }
-        guard spotify?.state == .playing else {
+        // Music.app starts only while Spotify plays on this Mac; on Connect or paused the match waits.
+        guard let spotify, spotify.state == .playing, spotify.outputActive else {
             stage = .ready(ref)
-            status = .waitingForSpotify
+            status = spotify?.state == .playing ? .spotifyConnect : .waitingForSpotify
             return []
         }
         return startStaging(ref, trackID: id, at: now)

@@ -156,11 +156,11 @@ struct MirrorEngineSpotifyTests {
     }
 
     // Rule 8
-    @Test("Spotify playing with no output is Connect: no resolve, status spotifyConnect")
+    @Test("Spotify playing with no output is Connect: resolves to be ready, status spotifyConnect")
     func connectOnEnable() {
         var h = Harness()
         _ = h.spotify(output: false)
-        #expect(h.send(.enabled).isEmpty)
+        #expect(h.send(.enabled) == [.resolve(makeTrack())])
         #expect(h.engine.status == .spotifyConnect)
     }
 
@@ -173,12 +173,15 @@ struct MirrorEngineSpotifyTests {
         #expect(h.spotify(output: false).isEmpty)
     }
 
-    @Test("output becoming active again resolves the same track")
+    @Test("output becoming active again starts Music from the ready match")
     func connectBack() {
         var h = Harness.mirroring()
         _ = h.spotify(output: false)
-        #expect(h.spotify() == [.resolve(makeTrack())])
-        #expect(h.engine.status == .matching)
+        #expect(h.spotify() == [
+            .playMusic(makeRef(), from: 30),
+            .startMusicTimeout(spotifyID: "t1", seconds: MirrorEngine.startTimeoutSeconds),
+        ])
+        #expect(h.engine.status == .staging)
     }
 
     // Rule 9

@@ -27,6 +27,12 @@ final class MirrorCoordinator {
     /// Bumped each time the engine emits a volume restore, which drops any mute still queued before it.
     @ObservationIgnored private var muteEpoch = 0
     @ObservationIgnored private var started = false
+    /// What Spotify's last snapshot said, and the watch mode requested from the client.
+    @ObservationIgnored private var spotifyPlaying = false
+    @ObservationIgnored private var spotifyOnConnect = false
+    @ObservationIgnored private var watch = SpotifyWatch.off
+    @ObservationIgnored private var watchUpdate: Task<Void, Never>?
+    @ObservationIgnored private var restoringStale = false
     private static let launchRestoreAttempts = 5
     private static let logger = Logger(subsystem: "gs.ed.crossplay", category: "mirror")
 
@@ -115,7 +121,33 @@ final class MirrorCoordinator {
         let result = engine.handle(event, at: .now)
         status = engine.status
         DiagnosticsLog.log("engine event: \(event) -> actions \(result); status \(before) -> \(engine.status); current=\(engine.currentTrackID ?? "-") mirroring=\(engine.isMirroring)")
+        updateWatch()
         return result
+    }
+
+    /// Reads the position while Music.app follows a playing Spotify, which is when a jump matters. Reads
+    /// Core Audio's output flag while Spotify plays to a Connect device and something waits for it to
+    /// come back: the mirror, or a volume Crossplay muted.
+    private func watchMode() -> SpotifyWatch {
+        if (engine.isMirroring || engine.status == .staging) && spotifyPlaying { return .position }
+        // Never blind while enabled: any return of Mac output triggers a snapshot, whatever state the
+        // engine is in (Spotify can read as stopped for a moment during a handoff).
+        if isEnabled, ScriptRunner.isRunning(ScriptRunner.spotifyBundleID) { return .output }
+        if !isEnabled, spotifyOnConnect, volume.isMuted { return .output }
+        return .off
+    }
+
+    private func updateWatch() {
+        let wanted = watchMode()
+        guard wanted != watch else { return }
+        watch = wanted
+        DiagnosticsLog.log("spotify watch mode: \(wanted)")
+        // Chained so a quick change reaches the client in order.
+        let previous = watchUpdate
+        watchUpdate = Task { [spotify] in
+            await previous?.value
+            await spotify.setWatch(wanted)
+        }
     }
 
     private func feed(_ event: MirrorEvent) {
@@ -131,7 +163,11 @@ final class MirrorCoordinator {
 
     private func receive(_ playback: SpotifyPlayback) {
         currentTrack = playback.state == .stopped ? nil : playback.track
+        spotifyPlaying = playback.state == .playing
+        spotifyOnConnect = spotifyPlaying && !playback.outputActive
         feed(.spotify(playback))
+        // The mirror is off: a volume it left muted comes back as soon as Spotify plays on the Mac again.
+        if !isEnabled, !spotifyOnConnect, volume.isMuted { Task { await restoreStaleVolume() } }
     }
 
     /// Attaches what the engine needs to tell a natural end from a skip: a fresh Spotify position, only
@@ -160,10 +196,13 @@ final class MirrorCoordinator {
     /// Spotify launched (or the app started) with the muted flag still set and the mirror off: restore.
     /// A launching Spotify may not answer AppleScript yet, so this retries briefly.
     private func restoreStaleVolume() async {
+        guard !restoringStale else { return }
+        restoringStale = true
+        defer { restoringStale = false }
         for _ in 0..<Self.launchRestoreAttempts {
-            guard !isEnabled, await volume.isMuted else { return }
-            await volume.restore()
-            guard await volume.isMuted else { return }
+            guard !isEnabled, volume.isMuted else { return }
+            _ = await volume.restore()
+            guard volume.isMuted else { return }
             try? await Task.sleep(for: .seconds(1))
         }
     }
@@ -215,8 +254,9 @@ final class MirrorCoordinator {
             }
             await attempt("mute Spotify") { try await self.volume.mute() }
         case .restoreSpotifyVolume:
-            await volume.restore()
-            DiagnosticsLog.log("action done: restoreSpotifyVolume; flag muted=\(await volume.isMuted)")
+            let result = await volume.restore()
+            DiagnosticsLog.log("action done: restoreSpotifyVolume \(result); flag muted=\(volume.isMuted)")
+            if result == .deferred, isEnabled { feed(.spotifyVolumeRestoreDeferred) }
         case .forwardToSpotify(let command):
             await attempt("forward \(command) to Spotify") {
                 switch command {
@@ -248,7 +288,12 @@ final class MirrorCoordinator {
     // MARK: Resolving
 
     private func startResolving(_ track: SpotifyTrack) {
-        resolveTasks[track.id]?.task.cancel()
+        // Only the newest track matters, so every earlier resolve stops, whatever its track.
+        for (id, entry) in resolveTasks {
+            entry.task.cancel()
+            DiagnosticsLog.log("resolve cancelled, superseded by \(track.id): \(id)")
+        }
+        resolveTasks.removeAll()
         let token = UUID()
         let task = Task { [weak self] in
             await self?.resolve(track)

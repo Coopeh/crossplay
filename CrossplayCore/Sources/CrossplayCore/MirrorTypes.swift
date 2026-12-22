@@ -39,6 +39,9 @@ public enum MirrorEvent: Sendable, Equatable {
         state: PlaybackState, persistentIDHex: String?, spotifyPositionSeconds: Double?,
         direction: SkipDirection = .unknown)
     case musicStartTimedOut(spotifyID: String)
+    /// A volume restore did not happen (Spotify plays to another device, or the read-back failed), so
+    /// the volume is still muted and the next restore point must try again.
+    case spotifyVolumeRestoreDeferred
     case permission(BlockedReason)
 }
 

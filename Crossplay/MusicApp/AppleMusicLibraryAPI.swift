@@ -8,7 +8,7 @@ enum LibraryAPIError: Error, CustomStringConvertible {
     var description: String {
         switch self {
         case .http(let status): "Apple Music API returned HTTP \(status)"
-        case .malformedResponse: "Apple Music API response had no playlist id"
+        case .malformedResponse: "Apple Music API response was not in the expected form"
         }
     }
 }
@@ -44,9 +44,38 @@ enum AppleMusicLibraryAPI {
         _ = try await post(URL(string: "\(base)/playlists/\(playlistID)/tracks")!, body: body)
     }
 
+    /// GET /v1/me/library/playlists, following `next`. Returns the cloud library id (`p.…`) of the first
+    /// playlist with this name, or nil. MusicKit's own library ids on macOS are local ones that these
+    /// endpoints reject, so the id has to come from here.
+    static func findPlaylist(named name: String) async throws -> String? {
+        var url = URL(string: "\(base)/playlists?limit=100")!
+        while true {
+            let data = try await send(url, method: "GET", body: nil)
+            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw LibraryAPIError.malformedResponse
+            }
+            // Absence is only confirmed by a well-formed page, so a bad body never reads as "no playlist".
+            guard let items = object["data"] as? [[String: Any]] else { throw LibraryAPIError.malformedResponse }
+            let match = items.first { ($0["attributes"] as? [String: Any])?["name"] as? String == name }
+            if let match {
+                guard let id = match["id"] as? String else { throw LibraryAPIError.malformedResponse }
+                return id
+            }
+            guard let next = object["next"] else { return nil }
+            guard let path = next as? String, let nextURL = URL(string: "https://api.music.apple.com" + path) else {
+                throw LibraryAPIError.malformedResponse
+            }
+            url = nextURL
+        }
+    }
+
     private static func post(_ url: URL, body: Data?) async throws -> Data {
+        try await send(url, method: "POST", body: body)
+    }
+
+    private static func send(_ url: URL, method: String, body: Data?) async throws -> Data {
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"
+        request.httpMethod = method
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

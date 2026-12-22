@@ -4,9 +4,9 @@ Crossplay is a macOS menu bar app that mirrors Spotify playback into Apple Music
 
 ## What works
 
-With the mirror on, playing a song in Spotify plays the same recording in Music.app and mutes Spotify, which stays the remote and queue. A song that is not in your library is added to it and to a "Spotify Mirror" playlist first, so the first seconds of a new song play from Spotify. Pausing, resuming and skipping forward in Spotify follow in Music.app, and pausing or skipping forward from Music.app (media keys, AirPods, Control Center) is sent back to Spotify. When Spotify plays to a Spotify Connect device, or a song has no match, Crossplay leaves Spotify audible. Turning the mirror off or quitting restores Spotify's volume and pauses Music.app.
+With the mirror on, playing a song in Spotify plays the same recording in Music.app and mutes Spotify, which stays the remote and queue. A song that is not in your library is added to it and to a "Spotify Mirror" playlist first, so the first seconds of a new song play from Spotify. Pausing, resuming, skipping forward, seeking and repeat-one in Spotify (including from a phone acting as remote) follow in Music.app, and pausing or skipping forward from Music.app (media keys, AirPods, Control Center) is sent back to Spotify. When Spotify plays to a Spotify Connect device, or a song has no match, Crossplay leaves Spotify audible. Turning the mirror off or quitting restores Spotify's volume and pauses Music.app.
 
-Not built yet: seek following, recovery of Spotify's volume after a crash, Spotify ISRC matching, the Settings window, launch at login and the Sync Library check.
+Not built yet: recovery of Spotify's volume after a crash, Spotify ISRC matching, the Settings window, launch at login and the Sync Library check.
 
 ## Try it
 

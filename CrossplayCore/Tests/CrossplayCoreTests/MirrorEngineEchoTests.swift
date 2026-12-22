@@ -156,7 +156,7 @@ struct MirrorEngineEchoTests {
         #expect(h.engine.currentTrackID == "t1")
         #expect(h.engine.mirroredPersistentIDHex == hexA)
         _ = h.spotify(output: false)
-        #expect(h.engine.currentTrackID == nil)
+        #expect(h.engine.currentTrackID == "t1")
         #expect(h.engine.mirroredPersistentIDHex == nil)
     }
 }
