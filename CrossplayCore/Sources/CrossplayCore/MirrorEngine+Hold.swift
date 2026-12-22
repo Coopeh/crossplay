@@ -30,7 +30,14 @@ extension MirrorEngine {
         switch playback.state {
         case .paused where sameTrack:
             // Crossplay's own pause; the first one read after the hold began confirms it.
-            if !held.confirmed, playback.capturedAt >= held.startedAt { hold?.confirmed = true }
+            if !held.confirmed {
+                if playback.capturedAt >= held.startedAt { hold?.confirmed = true }
+                return .handled([])
+            }
+            // A move while paused is the user's seek: the song starts and Spotify resumes from there.
+            guard abs(playback.positionSeconds - held.position) > Self.seekTolerance else { return .handled([]) }
+            hold?.position = playback.positionSeconds
+            if case .staging = stage { return .handled([.setMusicPosition(playback.positionSeconds)]) }
             return .handled([])
         case .paused:
             return .handled(reHold(track, at: now))

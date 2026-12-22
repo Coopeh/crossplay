@@ -123,6 +123,28 @@ struct MirrorEngineHoldTests {
         #expect(h.engine.hold?.confirmed == false)
     }
 
+    @Test("a seek while Spotify is held moves the start and the release, and a small move does not")
+    func seekWhileHeld() {
+        var h = holding()
+        _ = h.spotify(.paused, position: 30, after: 0.25)
+        #expect(h.spotify(.paused, position: 31.5, after: 0.25).isEmpty)
+        #expect(h.engine.hold?.position == 30)
+        #expect(h.spotify(.paused, position: 90, after: 0.25).isEmpty)
+        #expect(h.send(.matched(spotifyID: "t1", makeRef())) == [.playMusic(makeRef(), from: 90)])
+        #expect(
+            h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 90))
+                == [.muteSpotify, .releaseSpotify(at: 90)])
+    }
+
+    @Test("a seek while the song is staging moves Music to the new position")
+    func seekWhileStaging() {
+        var h = holding()
+        _ = h.spotify(.paused, position: 30, after: 0.25)
+        _ = h.send(.matched(spotifyID: "t1", makeRef()))
+        #expect(h.spotify(.paused, position: 90, after: 0.25) == [.setMusicPosition(90)])
+        #expect(h.send(.holdTimedOut(spotifyID: "t1"), after: 10) == [.pauseMusic, .releaseSpotify(at: 90)])
+    }
+
     @Test("a stopped read while held is ignored and the hold is kept")
     func stoppedWhileHeld() {
         var h = holding()

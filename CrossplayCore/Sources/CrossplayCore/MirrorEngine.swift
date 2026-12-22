@@ -38,7 +38,8 @@ public struct MirrorEngine: Sendable, Equatable {
 
     /// Crossplay has paused Spotify to start this track in Music.app, and releases it at `position`.
     struct Hold: Equatable {
-        let position: Double
+        /// Where Music.app starts and Spotify resumes; follows a seek made while Spotify is held.
+        var position: Double
         let spotifyID: String
         let startedAt: Date
         /// Set by the first `paused` snapshot of the track taken after the hold began. Until then a
