@@ -38,6 +38,10 @@ The app's owner needs Spotify Premium, and a Personal-tier app allows up to 5 us
 
 Pushing a `v*` tag builds and publishes the release from GitHub Actions once the repository is public: see [Releasing from GitHub Actions](docs/signing.md#8-releasing-from-github-actions).
 
+## App icon
+
+The icon is an Icon Composer file, `Crossplay/AppIcon.icon`: a blue gradient fill with the cyan and white strands as separate layers, which macOS 26 renders with Liquid Glass and its dark, clear and tinted variants. Open it in Icon Composer (Xcode, Open Developer Tool) to change it.
+
 ## Troubleshooting
 
 Crossplay writes a diagnostics log to `~/Library/Logs/Crossplay/crossplay.log` (rotated to `crossplay.log.1` at 1 MB); open it from the menu with "Reveal diagnostics log".
