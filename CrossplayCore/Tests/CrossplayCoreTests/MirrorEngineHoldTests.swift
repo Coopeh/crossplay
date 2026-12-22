@@ -145,6 +145,22 @@ struct MirrorEngineHoldTests {
         #expect(h.send(.holdTimedOut(spotifyID: "t1"), after: 10) == [.pauseMusic, .releaseSpotify(at: 90)])
     }
 
+    @Test("the engine reports a hold from its start to its end, so the coordinator polls Spotify throughout")
+    func isHolding() {
+        var h = Harness()
+        _ = h.spotify()
+        #expect(!h.engine.isHolding)
+        h.send(.enabled)
+        #expect(h.engine.isHolding)
+        _ = h.send(.matched(spotifyID: "t1", makeRef()))
+        #expect(h.engine.isHolding)
+        _ = h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 30))
+        #expect(!h.engine.isHolding)
+        var timedOut = holding()
+        _ = timedOut.send(.holdTimedOut(spotifyID: "t1"))
+        #expect(!timedOut.engine.isHolding)
+    }
+
     @Test("a stopped read while held is ignored and the hold is kept")
     func stoppedWhileHeld() {
         var h = holding()

@@ -14,6 +14,9 @@ final class MirrorCoordinator {
 
     @ObservationIgnored private var engine = MirrorEngine()
     @ObservationIgnored private let scripts = ScriptRunner()
+    /// Runs the library lookups on their own actor: a script already sent cannot be recalled, so a slow
+    /// library query must not hold up the Spotify commands (pause, release, volume) on `scripts`.
+    @ObservationIgnored private let libraryScripts = ScriptRunner()
     @ObservationIgnored private let spotify: SpotifyClient
     @ObservationIgnored private let music: MusicClient
     @ObservationIgnored private let store: MatchStore
@@ -48,10 +51,10 @@ final class MirrorCoordinator {
     init() {
         spotify = SpotifyClient(scripts: scripts)
         music = MusicClient(scripts: scripts)
-        let store = MatchStore(scripts: scripts)
+        let store = MatchStore(scripts: libraryScripts)
         self.store = store
         pipeline = ResolvePipeline(
-            store: store, library: LibraryMatcher(scripts: scripts), catalog: CatalogSearchMatcher(),
+            store: store, library: LibraryMatcher(scripts: libraryScripts), catalog: CatalogSearchMatcher(),
             stager: LibraryStager(scripts: scripts))
         volume = SpotifyVolumeGuard(spotify: spotify)
         (jobs, jobSink) = AsyncStream.makeStream()
@@ -138,6 +141,8 @@ final class MirrorCoordinator {
     /// come back: the mirror, or a volume Crossplay muted.
     private func watchMode() -> SpotifyWatch {
         if (engine.isMirroring || engine.status == .staging) && spotifyPlaying { return .position }
+        // While Spotify is held paused a seek posts no event, and it moves where the song starts.
+        if engine.isHolding { return .position }
         // Never blind while enabled: any return of Mac output triggers a snapshot, whatever state the
         // engine is in (Spotify can read as stopped for a moment during a handoff).
         if isEnabled, ScriptRunner.isRunning(ScriptRunner.spotifyBundleID) { return .output }

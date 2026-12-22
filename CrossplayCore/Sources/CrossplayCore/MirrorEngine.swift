@@ -76,6 +76,9 @@ public struct MirrorEngine: Sendable, Equatable {
         return false
     }
 
+    /// Whether Crossplay has Spotify paused for a start.
+    public var isHolding: Bool { hold != nil }
+
     /// Whether Music.app has been asked to play the current track and has not confirmed yet.
     public var isStaging: Bool {
         if case .staging = stage { return true }
