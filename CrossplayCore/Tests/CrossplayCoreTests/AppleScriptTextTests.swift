@@ -24,6 +24,13 @@ struct AppleScriptTextTests {
         #expect(AppleScriptText.literal("Sigur Rós – 日本語 🎵") == "\"Sigur Rós – 日本語 🎵\"")
     }
 
+    @Test("seconds are written with a dot and three decimals, never negative")
+    func seconds() {
+        #expect(AppleScriptText.seconds(80) == "80.000")
+        #expect(AppleScriptText.seconds(0.4567) == "0.457")
+        #expect(AppleScriptText.seconds(-2) == "0.000")
+    }
+
     @Test("empty string gives an empty literal")
     func empty() {
         #expect(AppleScriptText.literal("") == "\"\"")

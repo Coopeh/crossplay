@@ -2,6 +2,8 @@
 public enum BlockedReason: Sendable, Equatable {
     case appleMusicAccess
     case automation(bundleID: String)
+    /// Spotify's automation was refused while Crossplay held Spotify paused, so it could not resume it.
+    case spotifyLeftPaused
 }
 
 public enum SpotifyCommand: Sendable, Equatable {
@@ -17,9 +19,13 @@ public enum MirrorStatus: Sendable, Equatable {
     case off
     case waitingForSpotify
     case matching
+    /// The song is being added to the Apple Music library, which can take several seconds.
+    case addingToLibrary
     case staging
     case playingInMusic
     case unmatched
+    /// Crossplay gave up starting the song in Music.app and let Spotify play it.
+    case playingInSpotify(reason: String)
     case spotifyConnect
     case error(String)
     case blocked(BlockedReason)
@@ -39,6 +45,12 @@ public enum MirrorEvent: Sendable, Equatable {
         state: PlaybackState, persistentIDHex: String?, spotifyPositionSeconds: Double?,
         direction: SkipDirection = .unknown)
     case musicStartTimedOut(spotifyID: String)
+    /// The hold on Spotify for this track ran to its limit.
+    case holdTimedOut(spotifyID: String)
+    /// Staging started adding this track to the library.
+    case addingToLibrary(spotifyID: String)
+    /// Spotify could not be paused for the hold on this track.
+    case holdFailed(spotifyID: String)
     /// A volume restore did not happen (Spotify plays to another device, or the read-back failed), so
     /// the volume is still muted and the next restore point must try again.
     case spotifyVolumeRestoreDeferred
@@ -53,6 +65,11 @@ public enum MirrorAction: Sendable, Equatable {
     case resumeMusic
     case muteSpotify
     case restoreSpotifyVolume
+    /// Pause Spotify so the song can start in Music.app first.
+    case holdSpotify
+    /// Set Spotify to this position, then play it.
+    case releaseSpotify(at: Double)
     case forwardToSpotify(SpotifyCommand)
     case startMusicTimeout(spotifyID: String, seconds: Double)
+    case startHoldTimeout(spotifyID: String, seconds: Double)
 }

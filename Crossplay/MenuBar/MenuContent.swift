@@ -30,7 +30,7 @@ struct MenuContent: View {
                 Button("Allow Apple Music access") {
                     Task { await coordinator.requestMusicAuthorization() }
                 }
-            case .automation:
+            case .automation, .spotifyLeftPaused:
                 Button("Open Automation settings") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
                         NSWorkspace.shared.open(url)
@@ -54,12 +54,15 @@ struct MenuContent: View {
         case .off: "Starting"
         case .waitingForSpotify: "Waiting for Spotify"
         case .matching: "Matching song"
+        case .addingToLibrary: "Adding to your Apple Music library"
         case .staging: "Preparing in Apple Music"
         case .playingInMusic: "Playing in Apple Music"
         case .unmatched: "Unmatched, playing in Spotify"
+        case .playingInSpotify(let reason): "Playing in Spotify: \(reason)"
         case .spotifyConnect: "Spotify Connect"
         case .error(let message): "Error: \(message)"
         case .blocked(.appleMusicAccess): "Apple Music access needed"
+        case .blocked(.spotifyLeftPaused): "Spotify was left paused; grant automation and press play"
         case .blocked(.automation(let bundleID)): "Automation access to \(appName(bundleID)) needed. Allow it, then turn the mirror off and on."
         }
     }

@@ -3,10 +3,6 @@ import Testing
 
 @Suite("MirrorEngine: Connect follows the track without playing")
 struct MirrorEngineConnectTests {
-    private func startTimeout(_ id: String = "t1") -> MirrorAction {
-        .startMusicTimeout(spotifyID: id, seconds: MirrorEngine.startTimeoutSeconds)
-    }
-
     @Test("Connect while mirroring pauses Music, keeps the match ready, and the return starts at once")
     func mirroringToConnectAndBack() {
         var h = Harness.mirroring()
@@ -16,12 +12,12 @@ struct MirrorEngineConnectTests {
         #expect(h.send(.spotifyVolumeRestoreDeferred).isEmpty)
         #expect(
             h.spotify(position: 40, output: true, after: 2) == [
-                .restoreSpotifyVolume, .playMusic(makeRef(), from: 40), startTimeout(),
+                .holdSpotify, holdTimeoutAction(), .playMusic(makeRef(), from: 40),
             ])
         #expect(h.engine.status == .staging)
         #expect(
             h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 41), after: 1)
-                == [.setMusicPosition(41), .muteSpotify])
+                == [.muteSpotify, .releaseSpotify(at: 40)])
         #expect(h.engine.status == .playingInMusic)
     }
 
@@ -37,13 +33,13 @@ struct MirrorEngineConnectTests {
         #expect(h.engine.status == .spotifyConnect)
         #expect(
             h.spotify(track: next, position: 3, output: true, after: 3) == [
-                .playMusic(ref, from: 3), startTimeout("t2"),
+                .holdSpotify, holdTimeoutAction("t2"), .playMusic(ref, from: 3),
             ])
     }
 
     @Test("a match arriving while Spotify plays to Connect does not play")
     func matchOnConnect() {
-        var h = Harness.resolving()
+        var h = Harness.resolvingWithoutHold()
         #expect(h.spotify(output: false, after: 1).isEmpty)
         #expect(h.engine.status == .spotifyConnect)
         #expect(h.send(.matched(spotifyID: "t1", makeRef())).isEmpty)
@@ -53,7 +49,7 @@ struct MirrorEngineConnectTests {
 
     @Test("Connect while staging pauses Music and keeps the match ready")
     func stagingToConnect() {
-        var h = Harness.staging()
+        var h = Harness.stagingWithoutHold()
         #expect(h.spotify(output: false, after: 1) == [.pauseMusic])
         #expect(h.engine.stage == .ready(makeRef()))
         #expect(h.engine.status == .spotifyConnect)
@@ -73,11 +69,8 @@ struct MirrorEngineConnectTests {
     func stopThenReturn() {
         var h = Harness.mirroring()
         #expect(h.spotify(.stopped, after: 1) == [.pauseMusic])
-        #expect(h.spotify(position: 40, after: 2) == [.restoreSpotifyVolume, .resolve(makeTrack())])
-        #expect(
-            h.send(.matched(spotifyID: "t1", makeRef())) == [
-                .playMusic(makeRef(), from: 40), startTimeout(),
-            ])
+        #expect(h.spotify(position: 40, after: 2) == [.holdSpotify, holdTimeoutAction(), .resolve(makeTrack())])
+        #expect(h.send(.matched(spotifyID: "t1", makeRef())) == [.playMusic(makeRef(), from: 40)])
     }
 
     @Test("a deferral while the mirror is off changes nothing")
@@ -88,6 +81,6 @@ struct MirrorEngineConnectTests {
         #expect(h.engine == before)
         // A later enable must not restore a volume Crossplay never muted.
         _ = h.spotify()
-        #expect(h.send(.enabled) == [.resolve(makeTrack())])
+        #expect(h.send(.enabled) == [.holdSpotify, holdTimeoutAction(), .resolve(makeTrack())])
     }
 }

@@ -8,7 +8,7 @@ struct MirrorEngineSpotifyTests {
     func enablePlaying() {
         var h = Harness()
         _ = h.spotify()
-        #expect(h.send(.enabled) == [.resolve(makeTrack())])
+        #expect(h.send(.enabled) == [.holdSpotify, holdTimeoutAction(), .resolve(makeTrack())])
         #expect(h.engine.status == .matching)
     }
 
@@ -40,38 +40,50 @@ struct MirrorEngineSpotifyTests {
         var h = Harness()
         _ = h.spotify(.paused)
         h.send(.enabled)
-        #expect(h.spotify() == [.resolve(makeTrack())])
+        #expect(h.spotify() == [.holdSpotify, holdTimeoutAction(), .resolve(makeTrack())])
         #expect(h.engine.status == .matching)
     }
 
     // Rule 2
-    @Test("a new track while mirroring pauses Music, restores volume and resolves")
+    @Test("a new track while mirroring pauses Music, holds Spotify and resolves, leaving the volume muted")
     func newTrackWhileMirroring() {
         var h = Harness.mirroring()
         let next = makeTrack("t2")
-        #expect(h.spotify(track: next, position: 0) == [.pauseMusic, .restoreSpotifyVolume, .resolve(next)])
+        #expect(
+            h.spotify(track: next, position: 0) == [
+                .pauseMusic, .holdSpotify, holdTimeoutAction("t2"), .resolve(next),
+            ])
         #expect(h.engine.status == .matching)
         #expect(!h.engine.isMirroring)
     }
 
-    @Test("a new track while not mirroring only resolves")
+    @Test("a new track while not mirroring holds Spotify and resolves")
     func newTrackPlain() {
         var h = Harness.resolving()
         let next = makeTrack("t2")
-        #expect(h.spotify(track: next, position: 0) == [.resolve(next)])
+        #expect(h.spotify(track: next, position: 0) == [.holdSpotify, holdTimeoutAction("t2"), .resolve(next)])
     }
 
     @Test("a track seen before is resolved again so the coordinator can answer from cache")
     func repeatedTrackResolves() {
         var h = Harness.resolving()
         _ = h.spotify(track: makeTrack("t2"))
-        #expect(h.spotify(track: makeTrack("t1")) == [.resolve(makeTrack("t1"))])
+        #expect(
+            h.spotify(track: makeTrack("t1")) == [.holdSpotify, holdTimeoutAction(), .resolve(makeTrack("t1"))])
     }
 
     // Rule 3
-    @Test("a match for the current track plays Music at Spotify's estimated position")
+    @Test("a match for the held track plays Music at the held position, not Spotify's clock")
     func matchedPlays() {
         var h = Harness.resolving()
+        let actions = h.send(.matched(spotifyID: "t1", makeRef()), after: 4)
+        #expect(actions == [.playMusic(makeRef(), from: 30)])
+        #expect(h.engine.status == .staging)
+    }
+
+    @Test("without a hold, a match plays Music at Spotify's estimated position with the start clock")
+    func matchedPlaysWithoutHold() {
+        var h = Harness.resolvingWithoutHold()
         let actions = h.send(.matched(spotifyID: "t1", makeRef()), after: 4)
         #expect(actions == [
             .playMusic(makeRef(), from: 34),
@@ -80,20 +92,20 @@ struct MirrorEngineSpotifyTests {
         #expect(h.engine.status == .staging)
     }
 
-    @Test("a match arriving while Spotify is paused waits and plays on resume")
+    @Test("without a hold, a match arriving while Spotify is paused waits and holds on resume")
     func matchedWhilePaused() {
-        var h = Harness.resolving()
+        var h = Harness.resolvingWithoutHold()
         _ = h.spotify(.paused, position: 31)
         #expect(h.send(.matched(spotifyID: "t1", makeRef())).isEmpty)
         let resumed = h.spotify(.playing, position: 31)
-        #expect(resumed == [.playMusic(makeRef(), from: 31), .startMusicTimeout(spotifyID: "t1", seconds: 10)])
+        #expect(resumed == [.holdSpotify, holdTimeoutAction(), .playMusic(makeRef(), from: 31)])
         #expect(h.engine.status == .staging)
     }
 
     // Rule 5
     @Test("a start timeout for the current track sets an error and changes nothing else")
     func startTimeout() {
-        var h = Harness.staging()
+        var h = Harness.stagingWithoutHold()
         #expect(h.send(.musicStartTimedOut(spotifyID: "t1"), after: 10).isEmpty)
         guard case .error = h.engine.status else { Issue.record("expected error status"); return }
         #expect(!h.engine.isMirroring)
@@ -116,14 +128,14 @@ struct MirrorEngineSpotifyTests {
     // Rule 6
     @Test("unmatched for the current track shows unmatched")
     func unmatched() {
-        var h = Harness.resolving()
+        var h = Harness.resolvingWithoutHold()
         #expect(h.send(.unmatched(spotifyID: "t1")).isEmpty)
         #expect(h.engine.status == .unmatched)
     }
 
     @Test("failed for the current track shows the error")
     func failed() {
-        var h = Harness.resolving()
+        var h = Harness.resolvingWithoutHold()
         #expect(h.send(.failed(spotifyID: "t1", reason: "offline")).isEmpty)
         #expect(h.engine.status == .error("offline"))
     }
@@ -150,9 +162,10 @@ struct MirrorEngineSpotifyTests {
         var h = Harness.resolving()
         #expect(h.spotify(.paused).isEmpty)
         #expect(h.spotify(.playing).isEmpty)
+        // Staging under a hold: the user's play gives the staging the usual start clock.
         var staging = Harness.staging()
         #expect(staging.spotify(.paused).isEmpty)
-        #expect(staging.spotify(.playing).isEmpty)
+        #expect(staging.spotify(.playing) == [.startMusicTimeout(spotifyID: "t1", seconds: 10)])
     }
 
     // Rule 8
@@ -177,10 +190,7 @@ struct MirrorEngineSpotifyTests {
     func connectBack() {
         var h = Harness.mirroring()
         _ = h.spotify(output: false)
-        #expect(h.spotify() == [
-            .playMusic(makeRef(), from: 30),
-            .startMusicTimeout(spotifyID: "t1", seconds: MirrorEngine.startTimeoutSeconds),
-        ])
+        #expect(h.spotify() == [.holdSpotify, holdTimeoutAction(), .playMusic(makeRef(), from: 30)])
         #expect(h.engine.status == .staging)
     }
 
@@ -194,17 +204,18 @@ struct MirrorEngineSpotifyTests {
 
     @Test("Spotify stopping while not mirroring only changes status")
     func stoppedNotMirroring() {
-        var h = Harness.resolving()
+        var h = Harness.resolvingWithoutHold()
         #expect(h.spotify(.stopped).isEmpty)
         #expect(h.engine.status == .waitingForSpotify)
     }
 
-    @Test("Spotify stopping leaves volume to the coordinator's launch rule")
+    @Test("Spotify stopping leaves the volume muted until the next hold ends")
     func stoppedKeepsVolumeAction() {
         var h = Harness.mirroring()
         _ = h.spotify(.stopped)
         let next = makeTrack("t2")
-        #expect(h.spotify(track: next, position: 0) == [.restoreSpotifyVolume, .resolve(next)])
+        #expect(h.spotify(track: next, position: 0) == [.holdSpotify, holdTimeoutAction("t2"), .resolve(next)])
+        #expect(h.send(.holdTimedOut(spotifyID: "t2")) == [.restoreSpotifyVolume, .releaseSpotify(at: 0)])
     }
 
     // Rule 10
@@ -217,7 +228,7 @@ struct MirrorEngineSpotifyTests {
 
     @Test("disabling while idle yields nothing")
     func disableIdle() {
-        var h = Harness.resolving()
+        var h = Harness.resolvingWithoutHold()
         #expect(h.send(.disabled).isEmpty)
         #expect(h.engine.status == .off)
     }
@@ -241,7 +252,7 @@ struct MirrorEngineSpotifyTests {
         var h = Harness()
         _ = h.spotify()
         _ = h.send(.disabled)
-        #expect(h.send(.enabled) == [.resolve(makeTrack())])
+        #expect(h.send(.enabled) == [.holdSpotify, holdTimeoutAction(), .resolve(makeTrack())])
     }
 
     // Rule 14
@@ -258,13 +269,13 @@ struct MirrorEngineSpotifyTests {
         var h = Harness.resolving()
         _ = h.send(.permission(.appleMusicAccess))
         #expect(h.engine.status == .blocked(.appleMusicAccess))
-        #expect(h.send(.enabled) == [.resolve(makeTrack())])
+        #expect(h.send(.enabled) == [.holdSpotify, holdTimeoutAction(), .resolve(makeTrack())])
         #expect(h.engine.status == .matching)
     }
 
     @Test("a blocked permission with nothing to undo yields no actions")
     func blockedIdle() {
-        var h = Harness.resolving()
+        var h = Harness.resolvingWithoutHold()
         #expect(h.send(.permission(.appleMusicAccess)).isEmpty)
     }
 }

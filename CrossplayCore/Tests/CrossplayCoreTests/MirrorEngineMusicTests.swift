@@ -4,9 +4,9 @@ import Testing
 @Suite("MirrorEngine: Music.app events")
 struct MirrorEngineMusicTests {
     // Rule 4
-    @Test("Music playing the expected track sets its position, then mutes Spotify")
+    @Test("without a hold, Music playing the expected track sets its position, then mutes Spotify")
     func confirmed() {
-        var h = Harness.staging()
+        var h = Harness.stagingWithoutHold()
         let actions = h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 33))
         #expect(actions == [.setMusicPosition(33), .muteSpotify])
         #expect(h.engine.status == .playingInMusic)
@@ -15,14 +15,14 @@ struct MirrorEngineMusicTests {
 
     @Test("a missing Spotify position falls back to the estimate")
     func confirmedWithoutPosition() {
-        var h = Harness.staging()
+        var h = Harness.stagingWithoutHold()
         let actions = h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: nil), after: 5)
         #expect(actions == [.setMusicPosition(35), .muteSpotify])
     }
 
     @Test("Spotify pausing during staging means Music is paused again once confirmed")
     func confirmedWhileSpotifyPaused() {
-        var h = Harness.staging()
+        var h = Harness.stagingWithoutHold()
         _ = h.spotify(.paused, position: 31)
         let actions = h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 31))
         #expect(actions == [.setMusicPosition(31), .muteSpotify, .pauseMusic])
@@ -161,13 +161,14 @@ struct MirrorEngineMusicTests {
         var h = Harness.mirroring()
         _ = h.send(.music(state: .playing, persistentIDHex: hexB, spotifyPositionSeconds: 50, direction: .forward))
         let next = makeTrack("t2")
-        #expect(h.spotify(track: next, position: 0) == [.pauseMusic, .restoreSpotifyVolume, .resolve(next)])
+        #expect(
+            h.spotify(track: next, position: 0) == [
+                .pauseMusic, .holdSpotify, holdTimeoutAction("t2"), .resolve(next),
+            ])
         let ref2 = makeRef(hexB)
-        #expect(h.send(.matched(spotifyID: "t2", ref2)) == [
-            .playMusic(ref2, from: 0), .startMusicTimeout(spotifyID: "t2", seconds: 10),
-        ])
+        #expect(h.send(.matched(spotifyID: "t2", ref2)) == [.playMusic(ref2, from: 0)])
         #expect(h.send(.music(state: .playing, persistentIDHex: hexB, spotifyPositionSeconds: 1)) == [
-            .setMusicPosition(1), .muteSpotify,
+            .muteSpotify, .releaseSpotify(at: 0),
         ])
     }
 }

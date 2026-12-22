@@ -49,14 +49,14 @@ actor MusicClient {
             """
             tell application "Music"
                 play (first track of library playlist 1 whose persistent ID is \(id))
-                set player position to \(Self.seconds(position))
+                set player position to \(AppleScriptText.seconds(position))
             end tell
             """, target: Self.bundleID)
     }
 
     func setPosition(_ position: Double) async throws {
         _ = try await scripts.run(
-            "tell application \"Music\" to set player position to \(Self.seconds(position))",
+            "tell application \"Music\" to set player position to \(AppleScriptText.seconds(position))",
             target: Self.bundleID)
     }
 
@@ -112,11 +112,6 @@ actor MusicClient {
 
     private func publish(_ event: Event) {
         continuation.yield(event)
-    }
-
-    /// AppleScript source for a number, independent of the user's locale.
-    private static func seconds(_ value: Double) -> String {
-        String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), max(0, value))
     }
 
     private static func state(from text: String?) -> PlaybackState {
