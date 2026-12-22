@@ -98,7 +98,7 @@ struct MirrorEngineSpotifyTests {
         _ = h.spotify(.paused, position: 31)
         #expect(h.send(.matched(spotifyID: "t1", makeRef())).isEmpty)
         let resumed = h.spotify(.playing, position: 31)
-        #expect(resumed == [.holdSpotify, .playMusic(makeRef(), from: 31), holdTimeoutAction()])
+        #expect(resumed == [.holdSpotify, holdTimeoutAction(), .playMusic(makeRef(), from: 31)])
         #expect(h.engine.status == .staging)
     }
 
@@ -190,7 +190,7 @@ struct MirrorEngineSpotifyTests {
     func connectBack() {
         var h = Harness.mirroring()
         _ = h.spotify(output: false)
-        #expect(h.spotify() == [.holdSpotify, .playMusic(makeRef(), from: 30), holdTimeoutAction()])
+        #expect(h.spotify() == [.holdSpotify, holdTimeoutAction(), .playMusic(makeRef(), from: 30)])
         #expect(h.engine.status == .staging)
     }
 

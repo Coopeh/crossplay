@@ -258,8 +258,7 @@ final class MirrorCoordinator {
             holdTimeoutTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(seconds))
                 guard !Task.isCancelled else { return }
-                self?.forgetMatchIfStaging(id)
-                self?.feed(.holdTimedOut(spotifyID: id))
+                self?.holdTimedOut(id)
             }
         case .holdSpotify:
             await attempt("hold Spotify", onFailure: { self.feed(.holdFailed(spotifyID: self.engine.currentTrackID ?? "")) }) {
@@ -318,6 +317,26 @@ final class MirrorCoordinator {
             DiagnosticsLog.log("action failed: \(label) after \(DiagnosticsLog.elapsed(since: start)): \(error)")
             onFailure()
         }
+    }
+
+    /// The hold's cleanup must not wait behind a Music command that has not answered, so Spotify's part
+    /// (volume restore, then release) runs at once and only the Music pause goes through the queue.
+    private func holdTimedOut(_ id: String) {
+        forgetMatchIfStaging(id)
+        var immediate: [MirrorAction] = []
+        var queued: [MirrorAction] = []
+        for action in process(.holdTimedOut(spotifyID: id)) {
+            switch action {
+            case .restoreSpotifyVolume, .releaseSpotify: immediate.append(action)
+            default: queued.append(action)
+            }
+        }
+        enqueue(queued)
+        // A mute still queued before the restore must not land after it.
+        let epoch = muteEpoch
+        if immediate.contains(.restoreSpotifyVolume) { muteEpoch += 1 }
+        guard !immediate.isEmpty else { return }
+        Task { for action in immediate { await perform(action, muteEpoch: epoch) } }
     }
 
     /// A song that Music.app did not start in time is a bad match, so it is not remembered.

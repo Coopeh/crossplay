@@ -20,11 +20,12 @@ actor LibraryMatcher {
         let artist = LibraryQuery.artist(track.artist)
         // A `contains ""` clause matches the whole library.
         guard !title.isEmpty, !artist.isEmpty else { return nil }
-        try await scripts.launchMusicIfNeeded()
         let start = ContinuousClock.now
         let source = Self.source(title: title, artist: artist)
+        // Waiting for the runner, and for Music.app to launch, counts toward the limit.
         let rows = try await Self.within(Self.lookupLimit) { [scripts] in
-            Self.rows(from: try await scripts.run(source, target: ScriptRunner.musicBundleID))
+            try await scripts.launchMusicIfNeeded()
+            return Self.rows(from: try await scripts.run(source, target: ScriptRunner.musicBundleID))
         }
         guard let rows else {
             DiagnosticsLog.log("library match: \(track.id) lookup \"\(title)\" / \"\(artist)\" gave up after \(DiagnosticsLog.elapsed(since: start))")

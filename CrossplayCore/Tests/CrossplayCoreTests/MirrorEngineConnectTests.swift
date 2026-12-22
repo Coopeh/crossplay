@@ -12,7 +12,7 @@ struct MirrorEngineConnectTests {
         #expect(h.send(.spotifyVolumeRestoreDeferred).isEmpty)
         #expect(
             h.spotify(position: 40, output: true, after: 2) == [
-                .holdSpotify, .playMusic(makeRef(), from: 40), holdTimeoutAction(),
+                .holdSpotify, holdTimeoutAction(), .playMusic(makeRef(), from: 40),
             ])
         #expect(h.engine.status == .staging)
         #expect(
@@ -33,7 +33,7 @@ struct MirrorEngineConnectTests {
         #expect(h.engine.status == .spotifyConnect)
         #expect(
             h.spotify(track: next, position: 3, output: true, after: 3) == [
-                .holdSpotify, .playMusic(ref, from: 3), holdTimeoutAction("t2"),
+                .holdSpotify, holdTimeoutAction("t2"), .playMusic(ref, from: 3),
             ])
     }
 

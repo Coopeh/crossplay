@@ -63,7 +63,7 @@ struct MirrorEngineHoldTests {
         #expect(h.spotify(output: false, after: 1) == [.pauseMusic, .restoreSpotifyVolume])
         #expect(
             h.spotify(position: 40, output: true, after: 2) == [
-                .holdSpotify, .playMusic(makeRef(), from: 40), holdTimeoutAction(),
+                .holdSpotify, holdTimeoutAction(), .playMusic(makeRef(), from: 40),
             ])
         #expect(h.engine.status == .staging)
         #expect(

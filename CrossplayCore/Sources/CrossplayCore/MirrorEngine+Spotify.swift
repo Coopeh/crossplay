@@ -30,9 +30,9 @@ extension MirrorEngine {
         // Back on the Mac with a match waiting (after Connect, or a match that arrived while paused).
         if case .ready(let ref) = stage {
             let position = beginHold(track.id, from: playback, at: now)
-            return [.holdSpotify]
+            // The timer starts before the play request, which can wait on a slow Music.app.
+            return [.holdSpotify, .startHoldTimeout(spotifyID: track.id, seconds: Self.maxHoldSeconds)]
                 + startStaging(ref, trackID: track.id, from: position, withTimeout: false)
-                + [.startHoldTimeout(spotifyID: track.id, seconds: Self.maxHoldSeconds)]
         }
         endReleaseWindow()
         if previous?.state == .paused { return spotifyResumed(at: now) }
