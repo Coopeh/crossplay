@@ -17,6 +17,8 @@ final class MirrorCoordinator {
     /// Runs the library lookups on their own actor: a script already sent cannot be recalled, so a slow
     /// library query must not hold up the Spotify commands (pause, release, volume) on `scripts`.
     @ObservationIgnored private let libraryScripts = ScriptRunner()
+    /// Spotify's own runner, so releasing Spotify never waits for a Music command that has not answered.
+    @ObservationIgnored private let spotifyScripts = ScriptRunner()
     @ObservationIgnored private let spotify: SpotifyClient
     @ObservationIgnored private let music: MusicClient
     @ObservationIgnored private let store: MatchStore
@@ -49,7 +51,7 @@ final class MirrorCoordinator {
     }
 
     init() {
-        spotify = SpotifyClient(scripts: scripts)
+        spotify = SpotifyClient(scripts: spotifyScripts)
         music = MusicClient(scripts: scripts)
         let store = MatchStore(scripts: libraryScripts)
         self.store = store
