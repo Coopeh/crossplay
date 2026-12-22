@@ -14,7 +14,10 @@ extension MirrorEngine {
         if hold != nil {
             switch resolveHold(at: now) {
             case .handled(let actions): return actions
-            case .ended(let actions): leading = actions
+            case .ended(let actions):
+                // The hold ended while Music.app was finishing the old song: stop it.
+                leading = tail == nil ? actions : [.pauseMusic] + actions
+                tail = nil
             }
         }
         return leading + evaluateUnheld(previous: previous, at: now)
@@ -26,7 +29,7 @@ extension MirrorEngine {
         }
         if playback.state == .paused { return spotifyPaused(at: now) }
         guard playback.outputActive else { return spotifyConnect(track, at: now) }
-        if current?.id != track.id { return newTrack(track, from: playback, at: now) }
+        if current?.id != track.id { return newTrack(track, from: playback, previous: previous, at: now) }
         // Back on the Mac with a match waiting (after Connect, or a match that arrived while paused).
         if case .ready(let ref) = stage {
             let position = beginHold(track.id, from: playback, at: now)
@@ -104,10 +107,14 @@ extension MirrorEngine {
     }
 
     /// Spotify plays a new track on this Mac: pause it and start the song in Music.app first. A muted
-    /// Spotify stays muted while paused, so the volume is not restored here.
+    /// Spotify stays muted while paused, so the volume is not restored here. At a natural end Music.app
+    /// is left to finish the old song first (the tail).
     private mutating func newTrack(
-        _ track: SpotifyTrack, from playback: SpotifyPlayback, at now: Date
+        _ track: SpotifyTrack, from playback: SpotifyPlayback, previous: SpotifyPlayback?, at now: Date
     ) -> [MirrorAction] {
+        if let hex = naturalEndHex(previous: previous, playback: playback) {
+            return startTail(track, after: hex, from: playback, at: now)
+        }
         let paused = pauseIfMirroring(at: now)
         _ = beginHold(track.id, from: playback, at: now)
         current = track

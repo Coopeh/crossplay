@@ -89,7 +89,10 @@ extension MirrorEngine {
         if case .staging(let ref) = stage {
             actions.append(.pauseMusic)
             late = ref
+        } else if tail != nil {
+            actions.append(.pauseMusic)
         }
+        tail = nil
         actions += restoreIfMuted() + releaseHold()
         stage = .failed(lateStart: late)
         status = newStatus
@@ -105,7 +108,10 @@ extension MirrorEngine {
     mutating func handleHoldFailed(_ id: String) -> [MirrorAction] {
         guard hold?.spotifyID == id else { return [] }
         hold = nil
-        var actions = restoreIfMuted()
+        // Spotify keeps playing the new track, so Music.app cannot finish the old song.
+        var actions: [MirrorAction] = tail == nil ? [] : [.pauseMusic]
+        tail = nil
+        actions += restoreIfMuted()
         if case .staging = stage {
             actions.append(.startMusicTimeout(spotifyID: id, seconds: Self.startTimeoutSeconds))
         }

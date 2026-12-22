@@ -85,6 +85,33 @@ actor MusicClient {
         }
     }
 
+    /// Seconds left in the song Music.app is playing, read in one script so the two values agree; nil
+    /// when Music.app is not playing. Passed as whole milliseconds to stay clear of locale number formats.
+    func remaining() async throws -> Double? {
+        let result = try await scripts.run(
+            """
+            tell application "Music"
+                if player state is not playing then return -1
+                return round (((duration of current track) - player position) * 1000)
+            end tell
+            """, target: Self.bundleID)
+        let milliseconds = result.int32Value
+        return milliseconds >= 0 ? Double(milliseconds) / 1000 : nil
+    }
+
+    /// Music.app's player position in seconds; nil when it is not playing. Whole milliseconds, as in `remaining()`.
+    func position() async throws -> Double? {
+        let result = try await scripts.run(
+            """
+            tell application "Music"
+                if player state is not playing then return -1
+                return round (player position * 1000)
+            end tell
+            """, target: Self.bundleID)
+        let milliseconds = result.int32Value
+        return milliseconds >= 0 ? Double(milliseconds) / 1000 : nil
+    }
+
     func current() async throws -> Event {
         let result = try await scripts.run(
             """

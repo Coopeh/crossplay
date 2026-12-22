@@ -14,7 +14,20 @@ public struct MirrorEngine: Sendable, Equatable {
     static let echoWindow = 2.0
     /// A track that has played less than this long starts from the beginning in Music.app.
     static let cleanStartThreshold = 3.0
+    /// The longest Music.app is left to finish a song after Spotify has moved on.
+    /// Music.app's version of a song is often a few seconds longer than Spotify's.
+    static let maxTailSeconds = 8.0
+    /// Spotify reaching the next track this close to the end of the old one is a natural end.
+    static let naturalEndMargin = 1.5
     static let spotifyBundleID = "com.spotify.client"
+
+    /// Spotify has reached the next track at a natural end while Music.app finishes the old song.
+    struct Tail: Equatable {
+        /// The old song Music.app keeps playing.
+        let hex: String
+        /// The new current track the start waits for.
+        let spotifyID: String
+    }
 
     /// A Music.app command whose echo (a `music` event with this state and ID) has not arrived yet.
     struct PendingCommand: Equatable {
@@ -68,6 +81,7 @@ public struct MirrorEngine: Sendable, Equatable {
     var stage: Stage = .idle
     var spotifyMuted = false
     var hold: Hold?
+    var tail: Tail?
 
     public init() {}
 
@@ -120,6 +134,10 @@ public struct MirrorEngine: Sendable, Equatable {
             return active ? handleAddingToLibrary(id) : []
         case .holdFailed(let id):
             return active ? handleHoldFailed(id) : []
+        case .musicPosition(let position):
+            return active ? checkDrift(musicPosition: position, at: now) : []
+        case .tailEnded(let id):
+            return active ? endTail(id) : []
         case .spotifyVolumeRestoreDeferred:
             if enabled { spotifyMuted = true }
             return []
@@ -165,10 +183,16 @@ public struct MirrorEngine: Sendable, Equatable {
         stage = .idle
         current = nil
         hold = nil
+        tail = nil
     }
 
     /// Stops Music.app when it plays, or has been asked to play, a mirrored track, leaving the mirror state to the caller.
     mutating func pauseIfMirroring(at now: Date) -> [MirrorAction] {
+        // Music.app is finishing the old song: whatever stops the mirror stops it too.
+        if tail != nil {
+            tail = nil
+            return [.pauseMusic]
+        }
         // Music.app may already be playing a song Crossplay asked for but has not yet confirmed.
         // The same holds after a start timed out, since Music.app may still start the song late.
         if case .staging = stage { return [.pauseMusic] }
@@ -207,6 +231,12 @@ public struct MirrorEngine: Sendable, Equatable {
         guard case .resolving = stage, let current, current.id == id else { return [] }
         // Spotify is paused on purpose while held, so the match starts Music.app at the held position.
         if let hold, hold.spotifyID == id {
+            // Music.app is still finishing the old song: the match waits for the tail to end.
+            if tail != nil {
+                stage = .ready(ref)
+                status = .staging
+                return []
+            }
             return startStaging(ref, trackID: id, from: hold.position, withTimeout: false)
         }
         // Music.app starts only while Spotify plays on this Mac; on Connect or paused the match waits.
