@@ -1,8 +1,10 @@
+import CrossplayCore
 import Foundation
 import os
 
 /// Mutes and restores Spotify's volume so a crash or quit cannot leave it silent: the original volume
-/// and a "muted by Crossplay" flag are written to `UserDefaults` before Spotify is muted.
+/// and a "muted by Crossplay" flag are written to `UserDefaults` before Spotify is muted. A saved
+/// volume of 0 restores to full volume, so Spotify is never restored to silence.
 ///
 /// An actor is reentrant at every `await`, so `mute` and `restore` each run as one serialised
 /// operation: a second call waits until the first has finished, and they never interleave.
@@ -42,7 +44,7 @@ actor SpotifyVolumeGuard {
         case deferred
     }
 
-    /// Sets the saved volume, reads it back, and clears the flag only when the read-back matches.
+    /// Sets the saved volume (full volume when it was 0), reads it back, and clears the flag only when the read-back matches.
     /// While Spotify plays to another device the volume belongs to that device, so nothing is set and
     /// the restore is deferred. When Spotify is not running the flag stays set, and the launch rule
     /// restores later.
@@ -50,7 +52,7 @@ actor SpotifyVolumeGuard {
         await acquire()
         defer { release() }
         guard isMuted else { return .notNeeded }
-        guard let saved = defaults.object(forKey: Self.savedVolumeKey) as? Int else {
+        guard let savedVolume = defaults.object(forKey: Self.savedVolumeKey) as? Int else {
             defaults.set(false, forKey: Self.mutedFlagKey)
             return .restored
         }
@@ -58,6 +60,8 @@ actor SpotifyVolumeGuard {
             DiagnosticsLog.log("volume restore deferred: Spotify plays to another device")
             return .deferred
         }
+        let saved = SpotifyVolume.restoreTarget(saved: savedVolume)
+        if saved != savedVolume { DiagnosticsLog.log("volume restore: saved volume \(savedVolume), restoring \(saved)") }
         do {
             try await spotify.setVolume(saved)
             let readBack = try await spotify.volume()
