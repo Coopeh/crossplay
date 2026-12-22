@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Crossplay's settings window. Launch at login joins it under its own section later.
+/// Crossplay's settings window.
 struct SettingsView: View {
     let account: SpotifyAccount
+    @State private var launchAtLogin = LaunchAtLogin()
 
     @State private var clientIDText = ""
     @FocusState private var clientIDFocused: Bool
@@ -10,6 +11,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section { header }
+            Section("General") { launchAtLoginRows }
             Section("Spotify") {
                 LabeledContent("Status") { Text(statusText) }
                 TextField("Client ID", text: $clientIDText)
@@ -28,7 +30,29 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 460)
-        .onAppear { clientIDText = account.clientID }
+        .onAppear {
+            clientIDText = account.clientID
+            launchAtLogin.refresh()
+        }
+    }
+
+    @ViewBuilder
+    private var launchAtLoginRows: some View {
+        Toggle("Open at login", isOn: Binding(
+            get: { launchAtLogin.isEnabled },
+            set: { launchAtLogin.set($0) }))
+        if launchAtLogin.needsApproval {
+            HStack {
+                Text("Allow Crossplay in Login Items to finish turning this on.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Open Login Items") { launchAtLogin.openLoginItems() }
+            }
+        }
+        if let error = launchAtLogin.errorText {
+            Text(error).font(.callout).foregroundStyle(.red)
+        }
     }
 
     private var header: some View {
