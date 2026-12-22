@@ -6,6 +6,7 @@ extension MirrorEngine {
         _ state: PlaybackState, _ hex: String?, _ spotifyPosition: Double?, _ direction: SkipDirection,
         at now: Date
     ) -> [MirrorAction] {
+        if let tail { return musicDuringTail(tail, state, hex) }
         switch stage {
         case .staging(let ref):
             guard state == .playing, hex == ref.persistentIDHex else { return [] }

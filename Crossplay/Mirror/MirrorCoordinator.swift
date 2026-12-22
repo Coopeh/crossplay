@@ -12,7 +12,7 @@ final class MirrorCoordinator {
     private(set) var currentTrack: SpotifyTrack?
     private(set) var isEnabled = false
 
-    @ObservationIgnored private var engine = MirrorEngine()
+    @ObservationIgnored var engine = MirrorEngine()
     @ObservationIgnored private let scripts = ScriptRunner()
     /// Runs the library lookups on their own actor: a script already sent cannot be recalled, so a slow
     /// library query must not hold up the Spotify commands (pause, release, volume) on `scripts`.
@@ -20,7 +20,7 @@ final class MirrorCoordinator {
     /// Spotify's own runner, so releasing Spotify never waits for a Music command that has not answered.
     @ObservationIgnored private let spotifyScripts = ScriptRunner()
     @ObservationIgnored private let spotify: SpotifyClient
-    @ObservationIgnored private let music: MusicClient
+    @ObservationIgnored let music: MusicClient
     @ObservationIgnored private let store: MatchStore
     @ObservationIgnored private let pipeline: ResolvePipeline
     @ObservationIgnored private let preloader: Preloader
@@ -32,11 +32,15 @@ final class MirrorCoordinator {
     @ObservationIgnored private var timeoutTask: Task<Void, Never>?
     /// The limit on how long Spotify stays paused for a start; cancelled by the next hold and by a release.
     @ObservationIgnored private var holdTimeoutTask: Task<Void, Never>?
+    /// Waits out the end of the old song for a tail; cancelled by the next tail and on shutdown.
+    @ObservationIgnored private var tailTask: Task<Void, Never>?
+    /// Checks Music.app's position against Spotify's (see `MirrorCoordinator+Drift.swift`).
+    @ObservationIgnored var driftTask: Task<Void, Never>?
     /// Bumped each time the engine emits a volume restore, which drops any mute still queued before it.
     @ObservationIgnored private var muteEpoch = 0
     @ObservationIgnored private var started = false
     /// What Spotify's last snapshot said, and the watch mode requested from the client.
-    @ObservationIgnored private var spotifyPlaying = false
+    @ObservationIgnored private(set) var spotifyPlaying = false
     @ObservationIgnored private var spotifyOnConnect = false
     @ObservationIgnored private var watch = SpotifyWatch.off
     @ObservationIgnored private var watchUpdate: Task<Void, Never>?
@@ -133,13 +137,15 @@ final class MirrorCoordinator {
         jobSink.finish()
         await store.flush()
         tasks.forEach { $0.cancel() }
+        tailTask?.cancel()
+        driftTask?.cancel()
         await spotify.stop()
         await music.stop()
     }
 
     // MARK: Events
 
-    private func process(_ event: MirrorEvent) -> [MirrorAction] {
+    func process(_ event: MirrorEvent) -> [MirrorAction] {
         let before = engine.status
         let hadTrack = engine.currentTrackID != nil
         let result = engine.handle(event, at: .now)
@@ -149,6 +155,7 @@ final class MirrorCoordinator {
         preloader.setForegroundBusy(engine.isHolding || [.matching, .addingToLibrary, .staging].contains(status))
         DiagnosticsLog.log("engine event: \(event) -> actions \(result); status \(before) -> \(engine.status); current=\(engine.currentTrackID ?? "-") mirroring=\(engine.isMirroring)")
         updateWatch()
+        updateDrift()
         return result
     }
 
@@ -183,7 +190,7 @@ final class MirrorCoordinator {
         enqueue(process(event))
     }
 
-    private func enqueue(_ actions: [MirrorAction]) {
+    func enqueue(_ actions: [MirrorAction]) {
         for action in actions {
             jobSink.yield(.action(action, muteEpoch: muteEpoch))
             if action == .restoreSpotifyVolume { muteEpoch += 1 }
@@ -277,6 +284,11 @@ final class MirrorCoordinator {
                 guard !Task.isCancelled else { return }
                 self?.holdTimedOut(id)
             }
+        case .startTail(let id, _, let maxSeconds):
+            tailTask?.cancel()
+            tailTask = Task { [weak self] in
+                await self?.waitOutTail(id, maxSeconds: maxSeconds)
+            }
         case .holdSpotify:
             await attempt("hold Spotify", onFailure: { self.feed(.holdFailed(spotifyID: self.engine.currentTrackID ?? "")) }) {
                 try await self.spotify.pause()
@@ -292,6 +304,8 @@ final class MirrorCoordinator {
             await attempt("pause Music") { try await self.music.pause() }
         case .resumeMusic:
             await attempt("resume Music") { try await self.music.resume() }
+            // Music.app can come back from a long pause at the wrong place: check it once it has settled.
+            restartDriftTimer(firstCheckAfter: 0.5)
         case .muteSpotify:
             guard epoch == muteEpoch else {
                 DiagnosticsLog.log("action dropped: muteSpotify queued before a restore")
@@ -334,6 +348,18 @@ final class MirrorCoordinator {
             DiagnosticsLog.log("action failed: \(label) after \(DiagnosticsLog.elapsed(since: start)): \(error)")
             onFailure()
         }
+    }
+
+    /// Sleeps until Music.app has about finished the old song, capped at `maxSeconds`, then reports the
+    /// tail over. The short lead keeps Music.app from starting its own next song before `playMusic` arrives.
+    /// A failed or empty read ends the tail at once. The engine's music-event path is the fallback.
+    private func waitOutTail(_ id: String, maxSeconds: Double) async {
+        let remaining = (try? await music.remaining()) ?? nil
+        let wait = min(max((remaining ?? 0) - 0.15, 0), maxSeconds)
+        DiagnosticsLog.log("tail: \(id) Music has \(remaining.map { String(format: "%.2f", $0) } ?? "nil") s left, waiting \(String(format: "%.2f", wait)) s")
+        try? await Task.sleep(for: .seconds(wait))
+        guard !Task.isCancelled else { return }
+        feed(.tailEnded(spotifyID: id))
     }
 
     /// The hold's cleanup must not wait behind a Music command that has not answered, so Spotify's part
