@@ -257,14 +257,16 @@ final class MirrorCoordinator {
         let spotifyID = ScriptRunner.spotifyBundleID
         let spotifyDenied = await scripts.permission(for: spotifyID, ask: true) == .denied
         guard isEnabled else { return }
-        feed(.enabled)
-        if authorization != .authorized {
-            feed(.permission(.appleMusicAccess))
-        } else if spotifyDenied {
-            feed(.permission(.automation(bundleID: spotifyID)))
-        } else if let snapshot = try? await spotify.snapshot(), isEnabled {
-            receive(snapshot)
+        guard authorization == .authorized, !spotifyDenied else {
+            feed(.enabled)
+            feed(.permission(authorization != .authorized ? .appleMusicAccess : .automation(bundleID: spotifyID)))
+            return
         }
+        // Spotify posts no event for a seek, so the last snapshot can be from before one made while the
+        // mirror was off: read it fresh so the start begins where Spotify is now.
+        if let snapshot = try? await spotify.snapshot() { receive(snapshot) }
+        guard isEnabled else { return }
+        feed(.enabled)
     }
 
     // MARK: Actions

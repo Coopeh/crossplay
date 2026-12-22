@@ -41,18 +41,31 @@ actor MusicClient {
 
     // MARK: Commands
 
-    /// Launches Music.app if needed, plays the track, then moves to `position`.
+    /// Launches Music.app if needed, plays the track, then moves to `position`. Music.app ignores a
+    /// position set while it is still loading the track, so a start past the beginning waits (up to
+    /// `startWaitTenths` tenths of a second) until Music.app is playing that track before seeking.
     func play(_ ref: MusicTrackRef, from position: Double) async throws {
         try await scripts.launchMusicIfNeeded()
         let id = AppleScriptText.literal(ref.persistentIDHex)
+        let seek = position < Self.startSeekThreshold ? "" : """
+                repeat \(Self.startWaitTenths) times
+                    if player state is playing and persistent ID of current track is \(id) then exit repeat
+                    delay 0.1
+                end repeat
+                set player position to \(AppleScriptText.seconds(position))
+            """
         _ = try await scripts.run(
             """
             tell application "Music"
                 play (first track of library playlist 1 whose persistent ID is \(id))
-                set player position to \(AppleScriptText.seconds(position))
+            \(seek)
             end tell
             """, target: Self.bundleID)
     }
+
+    /// A start this close to the beginning needs no seek.
+    private static let startSeekThreshold = 0.5
+    private static let startWaitTenths = 20
 
     func setPosition(_ position: Double) async throws {
         _ = try await scripts.run(

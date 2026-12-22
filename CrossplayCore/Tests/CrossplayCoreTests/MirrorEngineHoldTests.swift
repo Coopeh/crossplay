@@ -104,6 +104,28 @@ struct MirrorEngineHoldTests {
         #expect(h.spotify(.paused, position: 30, after: 0.2).isEmpty)
     }
 
+    @Test("the confirming pause at another position moves the start there: the estimate predates a seek")
+    func confirmingPauseMovesStart() {
+        var h = holding(at: 92)
+        #expect(h.spotify(.paused, position: 165, after: 0.3).isEmpty)
+        #expect(h.engine.hold?.confirmed == true)
+        #expect(h.engine.hold?.position == 165)
+        #expect(h.send(.matched(spotifyID: "t1", makeRef())) == [.playMusic(makeRef(), from: 165)])
+        #expect(
+            h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 165))
+                == [.muteSpotify, .releaseSpotify(at: 165)])
+    }
+
+    @Test("a confirming pause read during staging moves Music.app to where Spotify paused")
+    func confirmingPauseDuringStaging() {
+        var h = holding(at: 92)
+        #expect(h.send(.matched(spotifyID: "t1", makeRef())) == [.playMusic(makeRef(), from: 92)])
+        #expect(h.spotify(.paused, position: 165, after: 0.3) == [.setMusicPosition(165)])
+        #expect(
+            h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 165))
+                == [.muteSpotify, .releaseSpotify(at: 165)])
+    }
+
     @Test("a playing snapshot before the pause is confirmed is a stale read, not a press of play")
     func stalePlayingRead() {
         var h = holding()
