@@ -39,6 +39,16 @@ actor MatchStore {
         return ref
     }
 
+    /// Whether a match is remembered, without asking Music.app whether it still plays.
+    func contains(spotifyID: String) -> Bool {
+        table.ref(for: spotifyID) != nil
+    }
+
+    /// The ids among `ids` that have a remembered match, without asking Music.app.
+    func knownIDs(among ids: [String]) -> Set<String> {
+        Set(ids.filter { table.ref(for: $0) != nil })
+    }
+
     func record(spotifyID: String, ref: MusicTrackRef, catalogID: String?) {
         table.record(spotifyID: spotifyID, ref: ref, catalogID: catalogID, at: .now)
         markDirty()

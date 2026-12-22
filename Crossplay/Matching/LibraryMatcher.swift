@@ -13,6 +13,18 @@ actor LibraryMatcher {
         self.scripts = scripts
     }
 
+    /// `match`, where a failed lookup is a miss and only cancellation throws.
+    func matchOrMiss(_ track: SpotifyTrack) async throws -> MusicTrackRef? {
+        do {
+            return try await match(track)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            DiagnosticsLog.log("library match failed: \(track.id): \(error); using the catalog search")
+            return nil
+        }
+    }
+
     /// The library track that is the same recording as `track`, or nil. Throws on a script failure,
     /// which the caller treats as a miss.
     func match(_ track: SpotifyTrack) async throws -> MusicTrackRef? {
@@ -69,7 +81,7 @@ actor LibraryMatcher {
 
     /// `work`'s result, or nil once `limit` has passed. A script already sent to Music.app cannot be
     /// recalled, so the caller stops waiting for it rather than for it to finish.
-    private static func within<T: Sendable>(
+    static func within<T: Sendable>(
         _ limit: Duration, _ work: @escaping @Sendable () async throws -> T
     ) async throws -> T? {
         let (outcomes, sink) = AsyncStream.makeStream(of: Result<T?, Error>.self)
