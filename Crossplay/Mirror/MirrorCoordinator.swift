@@ -23,6 +23,7 @@ final class MirrorCoordinator {
     @ObservationIgnored private let music: MusicClient
     @ObservationIgnored private let store: MatchStore
     @ObservationIgnored private let pipeline: ResolvePipeline
+    @ObservationIgnored private let preloader: Preloader
     @ObservationIgnored private let volume: SpotifyVolumeGuard
     @ObservationIgnored private let jobs: AsyncStream<Job>
     @ObservationIgnored private let jobSink: AsyncStream<Job>.Continuation
@@ -50,14 +51,21 @@ final class MirrorCoordinator {
         case barrier(CheckedContinuation<Void, Never>)
     }
 
-    init() {
+    init(account: SpotifyAccount) {
         spotify = SpotifyClient(scripts: spotifyScripts)
         music = MusicClient(scripts: scripts)
         let store = MatchStore(scripts: libraryScripts)
         self.store = store
+        let library = LibraryMatcher(scripts: libraryScripts)
+        let stager = LibraryStager(scripts: scripts)
+        let api: @Sendable () async -> SpotifyWebAPI? = { await account.api }
+        let index = IsrcIndex()
+        let catalog = CatalogMatcher(search: CatalogSearchMatcher(), index: index, api: api)
+        let preloader = Preloader(
+            store: store, library: library, catalog: catalog, stager: stager, index: index, api: api)
+        self.preloader = preloader
         pipeline = ResolvePipeline(
-            store: store, library: LibraryMatcher(scripts: libraryScripts), catalog: CatalogSearchMatcher(),
-            stager: LibraryStager(scripts: scripts))
+            store: store, library: library, catalog: catalog, stager: stager, preloader: preloader)
         volume = SpotifyVolumeGuard(spotify: spotify)
         (jobs, jobSink) = AsyncStream.makeStream()
     }
@@ -101,6 +109,7 @@ final class MirrorCoordinator {
     func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
+        preloader.setEnabled(enabled)
         guard enabled else {
             feed(.disabled)
             return
@@ -118,6 +127,7 @@ final class MirrorCoordinator {
     /// remembered matches.
     func shutdown() async {
         isEnabled = false
+        preloader.setEnabled(false)
         enqueue(process(.disabled))
         await withCheckedContinuation { jobSink.yield(.barrier($0)) }
         jobSink.finish()
@@ -131,8 +141,12 @@ final class MirrorCoordinator {
 
     private func process(_ event: MirrorEvent) -> [MirrorAction] {
         let before = engine.status
+        let hadTrack = engine.currentTrackID != nil
         let result = engine.handle(event, at: .now)
         status = engine.status
+        // Nothing is playing any more: the preloader must not count time since the last song started.
+        if hadTrack, engine.currentTrackID == nil { preloader.trackChanged(currentID: nil) }
+        preloader.setForegroundBusy(engine.isHolding || [.matching, .addingToLibrary, .staging].contains(status))
         DiagnosticsLog.log("engine event: \(event) -> actions \(result); status \(before) -> \(engine.status); current=\(engine.currentTrackID ?? "-") mirroring=\(engine.isMirroring)")
         updateWatch()
         return result
@@ -181,6 +195,7 @@ final class MirrorCoordinator {
         spotifyPlaying = playback.state == .playing
         spotifyOnConnect = spotifyPlaying && !playback.outputActive
         feed(.spotify(playback))
+        preloader.setPlaying(spotifyPlaying)
         // The mirror is off: a volume it left muted comes back as soon as Spotify plays on the Mac again.
         if !isEnabled, !spotifyOnConnect, volume.isMuted { Task { await restoreStaleVolume() } }
     }
@@ -363,6 +378,7 @@ final class MirrorCoordinator {
             self?.finishResolving(track.id, token: token)
         }
         resolveTasks[track.id] = (token, task)
+        preloader.trackChanged(currentID: track.id)
     }
 
     /// Drops a finished entry, unless a newer resolve for the same track has replaced it.

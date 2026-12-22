@@ -11,14 +11,26 @@ struct CrossplayApp: App {
         } label: {
             Image(systemName: delegate.coordinator.status == .playingInMusic ? "music.note.list" : "music.note")
         }
+        Window("Crossplay Settings", id: "settings") {
+            SettingsView(account: delegate.account)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .windowResizability(.contentSize)
     }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let shutdownBound = Duration.seconds(2)
-    let coordinator = MirrorCoordinator()
+    let account: SpotifyAccount
+    let coordinator: MirrorCoordinator
     private var replied = false
+
+    override init() {
+        account = SpotifyAccount()
+        coordinator = MirrorCoordinator(account: account)
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         coordinator.start()

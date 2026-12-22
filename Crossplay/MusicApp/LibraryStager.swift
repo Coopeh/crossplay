@@ -46,8 +46,11 @@ actor LibraryStager {
 
     /// Throws `CancellationError` instead of adding the song when `stillCurrent` reports false, so
     /// songs skipped while matching are never added to the library. `onAdding` runs just before the add.
+    /// `waitTurn` runs before the first library lookup and before each poll, so a caller can hold back
+    /// every Apple Event it causes.
     func stage(
-        _ song: Song, onAdding: @Sendable () async -> Void, stillCurrent: @Sendable () async -> Bool
+        _ song: Song, onAdding: @Sendable () async -> Void, stillCurrent: @Sendable () async -> Bool,
+        waitTurn: @Sendable () async throws -> Void = {}
     ) async throws -> MusicTrackRef {
         let catalogID = song.id.rawValue
         let start = ContinuousClock.now
@@ -55,6 +58,7 @@ actor LibraryStager {
             DiagnosticsLog.log("stage \(catalogID): ref cache hit")
             return cached
         }
+        try await waitTurn()
         // The library lookup needs Music.app running; launch it hidden if the user has it closed.
         try await scripts.launchMusicIfNeeded()
         var disambiguation = Disambiguation()
@@ -75,6 +79,7 @@ actor LibraryStager {
         repeat {
             try Task.checkCancellation()
             try await Task.sleep(for: Self.pollInterval)
+            try await waitTurn()
             polls += 1
             if let found = try await lookup(song, &disambiguation) {
                 DiagnosticsLog.log("stage \(catalogID): visible after \(polls) polls, \(DiagnosticsLog.elapsed(since: start))")

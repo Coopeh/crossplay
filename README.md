@@ -6,7 +6,7 @@ Crossplay is a macOS menu bar app that mirrors Spotify playback into Apple Music
 
 With the mirror on, playing a song in Spotify plays the same recording in Music.app and mutes Spotify, which stays the remote and queue. Each song starts cleanly: Spotify pauses while Music.app starts the song, then plays on muted. A song that is not in your library is added to it and to a "Spotify Mirror" playlist first, which can take several seconds of silence; after 10 seconds Spotify plays it instead. Songs in your library, and songs matched before, start within about a second. Pausing, resuming, skipping forward, seeking and repeat-one in Spotify (including from a phone acting as remote) follow in Music.app, and pausing or skipping forward from Music.app (media keys, AirPods, Control Center) is sent back to Spotify. When Spotify plays to a Spotify Connect device, or a song has no match, Crossplay leaves Spotify audible. Turning the mirror off or quitting restores Spotify's volume and pauses Music.app.
 
-Not built yet: recovery of Spotify's volume after a crash, Spotify ISRC matching, the Settings window, launch at login and the Sync Library check.
+Not built yet: recovery of Spotify's volume after a crash, launch at login and the Sync Library check.
 
 ## Try it
 
@@ -21,6 +21,16 @@ open Crossplay.xcodeproj
 Run the Crossplay scheme in Xcode (the project signs with a team, so set your own `DEVELOPMENT_TEAM` in `project.yml`). Click the music note in the menu bar, turn on "Mirror Spotify to Apple Music", and allow the Apple Music and Automation prompts. Then press play in Spotify. The menu shows the current song and its status.
 
 Run the unit tests with `cd CrossplayCore && swift test`.
+
+## Spotify sign-in (optional)
+
+Signing in to Spotify makes queued songs start at once and picks the exact recording by its ISRC instead of by a title search when a song is neither remembered nor already in your library. Without it, Crossplay behaves as before.
+
+1. Open Settings from the menu bar icon (Cmd-comma), open "How to set up" and choose "Open Spotify Developer Dashboard".
+2. Create an app. Add the redirect URI `crossplay://callback` (the guide has a Copy button) and tick Web API.
+3. Save, copy the Client ID into the Client ID field in Settings, and choose "Sign in to Spotify".
+
+The app's owner needs Spotify Premium, and a Personal-tier app allows up to 5 users, so each person creates their own. Crossplay asks for the `user-read-playback-state` scope only, which lets it read your playback queue. The tokens are kept in the macOS Keychain and there is no client secret. With a queue read, Crossplay matches the next 3 songs ahead of time and starts them in Music.app with no gap. Songs not yet in your library are added only after the current song has played 10 seconds, so songs you skip without hearing can still end up in your library and in the "Spotify Mirror" playlist.
 
 ## Building a release
 

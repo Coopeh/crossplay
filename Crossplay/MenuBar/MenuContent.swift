@@ -4,6 +4,7 @@ import SwiftUI
 
 struct MenuContent: View {
     let coordinator: MirrorCoordinator
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Toggle("Mirror Spotify to Apple Music", isOn: Binding(
@@ -17,6 +18,11 @@ struct MenuContent: View {
         }
         blockedButtons
         Divider()
+        Button("Settings…") {
+            openWindow(id: "settings")
+            NSApp.activate()
+        }
+        .keyboardShortcut(",")
         Button("Reveal diagnostics log") { revealLog() }
         Button("Quit Crossplay") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
