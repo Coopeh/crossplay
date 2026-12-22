@@ -51,6 +51,8 @@ public actor SpotifyWebAPI {
         var token = try await authorizer.accessToken()
         var refreshed = false
         while true {
+            // Checked before every send, so a retry after a refresh respects a pause set meanwhile.
+            try checkAllowed()
             var request = URLRequest(url: URL(string: Self.base + path)!)
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             let (data, response) = try await SpotifyHTTP.send(request, using: session)
