@@ -10,18 +10,40 @@ extension MirrorEngine {
 
     /// Reacts to the latest Spotify snapshot (rules 1, 2, 7, 8 and 9).
     mutating func evaluate(previous: SpotifyPlayback?, at now: Date) -> [MirrorAction] {
+        var leading: [MirrorAction] = []
+        if hold != nil {
+            switch resolveHold(at: now) {
+            case .handled(let actions): return actions
+            case .ended(let actions): leading = actions
+            }
+        }
+        return leading + evaluateUnheld(previous: previous, at: now)
+    }
+
+    private mutating func evaluateUnheld(previous: SpotifyPlayback?, at now: Date) -> [MirrorAction] {
         guard let playback = spotify, playback.state != .stopped, let track = playback.track else {
             return spotifyStopped(at: now)
         }
         if playback.state == .paused { return spotifyPaused(at: now) }
         guard playback.outputActive else { return spotifyConnect(track, at: now) }
-        if current?.id != track.id { return newTrack(track, at: now) }
+        if current?.id != track.id { return newTrack(track, from: playback, at: now) }
         // Back on the Mac with a match waiting (after Connect, or a match that arrived while paused).
         if case .ready(let ref) = stage {
-            return restoreIfMuted() + startStaging(ref, trackID: track.id, at: now)
+            let position = beginHold(track.id, from: playback, at: now)
+            return [.holdSpotify]
+                + startStaging(ref, trackID: track.id, from: position, withTimeout: false)
+                + [.startHoldTimeout(spotifyID: track.id, seconds: Self.maxHoldSeconds)]
         }
+        endReleaseWindow()
         if previous?.state == .paused { return spotifyResumed(at: now) }
         return spotifySeek(from: previous, at: now)
+    }
+
+    /// The first `playing` snapshot after a release ends the window in which a `paused` one is stale.
+    private mutating func endReleaseWindow() {
+        guard case .mirroring(var mirrored) = stage, mirrored.releasingUntil != nil else { return }
+        mirrored.releasingUntil = nil
+        stage = .mirroring(mirrored)
     }
 
     /// Spotify posts no notification for a jump within a track, so consecutive snapshots reveal it.
@@ -34,7 +56,8 @@ extension MirrorEngine {
         if mirrored.expectedPlaying { return [.setMusicPosition(playback.estimatedPosition(at: now))] }
         // Music's version ended or moved on while Spotify restarted the same track (repeat-one).
         guard let current else { return [] }
-        return startStaging(mirrored.ref, trackID: current.id, at: now)
+        return startStaging(
+            mirrored.ref, trackID: current.id, from: playback.estimatedPosition(at: now), withTimeout: true)
     }
 
     private mutating func spotifyStopped(at now: Date) -> [MirrorAction] {
@@ -46,6 +69,8 @@ extension MirrorEngine {
 
     private mutating func spotifyPaused(at now: Date) -> [MirrorAction] {
         if case .mirroring(let mirrored) = stage {
+            // A stale read from just before Crossplay released Spotify.
+            if let until = mirrored.releasingUntil, now < until { return [] }
             // Already paused when the user paused from Music.app and Crossplay forwarded it.
             return mirrored.expectedPlaying ? pauseIfMirroring(at: now) : []
         }
@@ -78,12 +103,21 @@ extension MirrorEngine {
         return actions
     }
 
-    private mutating func newTrack(_ track: SpotifyTrack, at now: Date) -> [MirrorAction] {
-        let actions = pauseIfMirroring(at: now) + restoreIfMuted() + [.resolve(track)]
+    /// Spotify plays a new track on this Mac: pause it and start the song in Music.app first. A muted
+    /// Spotify stays muted while paused, so the volume is not restored here.
+    private mutating func newTrack(
+        _ track: SpotifyTrack, from playback: SpotifyPlayback, at now: Date
+    ) -> [MirrorAction] {
+        let paused = pauseIfMirroring(at: now)
+        _ = beginHold(track.id, from: playback, at: now)
         current = track
         stage = .resolving
         status = .matching
-        return actions
+        return paused + [
+            .holdSpotify,
+            .startHoldTimeout(spotifyID: track.id, seconds: Self.maxHoldSeconds),
+            .resolve(track),
+        ]
     }
 
     private mutating func spotifyResumed(at now: Date) -> [MirrorAction] {

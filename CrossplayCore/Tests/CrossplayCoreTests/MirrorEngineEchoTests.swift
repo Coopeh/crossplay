@@ -96,7 +96,7 @@ struct MirrorEngineEchoTests {
     // Rule 5: late start
     @Test("Music starting the song after the timeout is paused once")
     func lateStart() {
-        var h = Harness.staging()
+        var h = Harness.stagingWithoutHold()
         _ = h.send(.musicStartTimedOut(spotifyID: "t1"), after: 10)
         #expect(h.send(music(.playing)) == [.pauseMusic])
         #expect(h.send(music(.playing)).isEmpty)
@@ -121,13 +121,13 @@ struct MirrorEngineEchoTests {
     // Teardown while staging
     @Test("tearing down between the play request and Music's confirmation pauses Music")
     func teardownWhileStaging() {
-        var disabled = Harness.staging()
+        var disabled = Harness.stagingWithoutHold()
         #expect(disabled.send(.disabled) == [.pauseMusic])
-        var connect = Harness.staging()
+        var connect = Harness.stagingWithoutHold()
         #expect(connect.spotify(output: false) == [.pauseMusic])
-        var blocked = Harness.staging()
+        var blocked = Harness.stagingWithoutHold()
         #expect(blocked.send(.permission(.appleMusicAccess)) == [.pauseMusic])
-        var stopped = Harness.staging()
+        var stopped = Harness.stagingWithoutHold()
         #expect(stopped.spotify(.stopped) == [.pauseMusic])
     }
 
@@ -145,7 +145,10 @@ struct MirrorEngineEchoTests {
     func newTrackWhileStaging() {
         var h = Harness.staging()
         let next = makeTrack("t2")
-        #expect(h.spotify(track: next, position: 0) == [.pauseMusic, .resolve(next)])
+        #expect(
+            h.spotify(track: next, position: 0) == [
+                .pauseMusic, .holdSpotify, holdTimeoutAction("t2"), .resolve(next),
+            ])
         #expect(h.send(music(.playing)).isEmpty)
     }
 

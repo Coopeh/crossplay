@@ -16,14 +16,16 @@ final class MirrorCoordinator {
     @ObservationIgnored private let scripts = ScriptRunner()
     @ObservationIgnored private let spotify: SpotifyClient
     @ObservationIgnored private let music: MusicClient
-    @ObservationIgnored private let matcher = CatalogSearchMatcher()
-    @ObservationIgnored private let stager: LibraryStager
+    @ObservationIgnored private let store: MatchStore
+    @ObservationIgnored private let pipeline: ResolvePipeline
     @ObservationIgnored private let volume: SpotifyVolumeGuard
     @ObservationIgnored private let jobs: AsyncStream<Job>
     @ObservationIgnored private let jobSink: AsyncStream<Job>.Continuation
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var resolveTasks: [String: (token: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var timeoutTask: Task<Void, Never>?
+    /// The limit on how long Spotify stays paused for a start; cancelled by the next hold and by a release.
+    @ObservationIgnored private var holdTimeoutTask: Task<Void, Never>?
     /// Bumped each time the engine emits a volume restore, which drops any mute still queued before it.
     @ObservationIgnored private var muteEpoch = 0
     @ObservationIgnored private var started = false
@@ -46,7 +48,11 @@ final class MirrorCoordinator {
     init() {
         spotify = SpotifyClient(scripts: scripts)
         music = MusicClient(scripts: scripts)
-        stager = LibraryStager(scripts: scripts)
+        let store = MatchStore(scripts: scripts)
+        self.store = store
+        pipeline = ResolvePipeline(
+            store: store, library: LibraryMatcher(scripts: scripts), catalog: CatalogSearchMatcher(),
+            stager: LibraryStager(scripts: scripts))
         volume = SpotifyVolumeGuard(spotify: spotify)
         (jobs, jobSink) = AsyncStream.makeStream()
     }
@@ -102,13 +108,15 @@ final class MirrorCoordinator {
         if result == .authorized, isEnabled { feed(.enabled) }
     }
 
-    /// Disables the mirror and waits for its cleanup actions (restore volume, pause Music) to run,
-    /// behind everything already queued so none can land after them.
+    /// Disables the mirror and waits for its cleanup actions (release Spotify, restore volume, pause
+    /// Music) to run, behind everything already queued so none can land after them, then saves the
+    /// remembered matches.
     func shutdown() async {
         isEnabled = false
         enqueue(process(.disabled))
         await withCheckedContinuation { jobSink.yield(.barrier($0)) }
         jobSink.finish()
+        await store.flush()
         tasks.forEach { $0.cancel() }
         await spotify.stop()
         await music.stop()
@@ -237,8 +245,24 @@ final class MirrorCoordinator {
             timeoutTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(seconds))
                 guard !Task.isCancelled else { return }
+                self?.forgetMatchIfStaging(id)
                 self?.feed(.musicStartTimedOut(spotifyID: id))
             }
+        case .startHoldTimeout(let id, let seconds):
+            holdTimeoutTask?.cancel()
+            holdTimeoutTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
+                self?.forgetMatchIfStaging(id)
+                self?.feed(.holdTimedOut(spotifyID: id))
+            }
+        case .holdSpotify:
+            await attempt("hold Spotify", onFailure: { self.feed(.holdFailed(spotifyID: self.engine.currentTrackID ?? "")) }) {
+                try await self.spotify.pause()
+            }
+        case .releaseSpotify(let position):
+            holdTimeoutTask?.cancel()
+            await attempt("release Spotify") { try await self.spotify.play(from: position) }
         case .playMusic(let ref, let position):
             await attempt("play in Music") { try await self.music.play(ref, from: position) }
         case .setMusicPosition(let position):
@@ -269,20 +293,33 @@ final class MirrorCoordinator {
         }
     }
 
-    /// Runs `body`; an Automation denial blocks the mirror, other failures are logged.
-    private func attempt(_ label: String, _ body: () async throws -> Void) async {
+    /// Runs `body`; an Automation denial blocks the mirror, other failures are logged. `onFailure` runs
+    /// first on any failure, before the denial is reported.
+    private func attempt(
+        _ label: String, onFailure: () -> Void = {}, _ body: () async throws -> Void
+    ) async {
         let start = ContinuousClock.now
         do {
             try await body()
             DiagnosticsLog.log("action done: \(label) in \(DiagnosticsLog.elapsed(since: start))")
         } catch ScriptError.permissionDenied(let bundleID) {
             DiagnosticsLog.log("action failed: \(label): automation denied for \(bundleID)")
+            onFailure()
             feed(.permission(.automation(bundleID: bundleID)))
         } catch ScriptError.notRunning {
             DiagnosticsLog.log("action failed: \(label): target app is not running")
+            onFailure()
         } catch {
             DiagnosticsLog.log("action failed: \(label) after \(DiagnosticsLog.elapsed(since: start)): \(error)")
+            onFailure()
         }
+    }
+
+    /// A song that Music.app did not start in time is a bad match, so it is not remembered.
+    private func forgetMatchIfStaging(_ trackID: String) {
+        guard engine.isStaging, engine.currentTrackID == trackID else { return }
+        DiagnosticsLog.log("match store: forgetting \(trackID), Music did not start it in time")
+        Task { await store.remove(spotifyID: trackID) }
     }
 
     // MARK: Resolving
@@ -313,6 +350,10 @@ final class MirrorCoordinator {
         engine.currentTrackID == trackID && !Task.isCancelled
     }
 
+    private func reportAdding(_ trackID: String) {
+        if isCurrent(trackID) { feed(.addingToLibrary(spotifyID: trackID)) }
+    }
+
     private func resolve(_ track: SpotifyTrack) async {
         let start = ContinuousClock.now
         DiagnosticsLog.log("resolve start: \(track.id) \"\(track.title)\" by \(track.artist)")
@@ -322,13 +363,16 @@ final class MirrorCoordinator {
                 if isCurrent(track.id) { feed(.permission(.appleMusicAccess)) }
                 return
             }
-            guard let song = try await matcher.match(track) else {
-                if isCurrent(track.id) { feed(.unmatched(spotifyID: track.id)) }
-                return
-            }
+            let ref = try await pipeline.resolve(
+                track,
+                stillCurrent: { await self.isCurrent(track.id) },
+                onAdding: { await self.reportAdding(track.id) })
             guard isCurrent(track.id) else { return }
-            let ref = try await stager.stage(song) { await self.isCurrent(track.id) }
-            if isCurrent(track.id) { feed(.matched(spotifyID: track.id, ref)) }
+            if let ref {
+                feed(.matched(spotifyID: track.id, ref))
+            } else {
+                feed(.unmatched(spotifyID: track.id))
+            }
         } catch is CancellationError {
             DiagnosticsLog.log("resolve cancelled: \(track.id)")
             return

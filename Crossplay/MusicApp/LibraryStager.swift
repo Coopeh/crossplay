@@ -45,8 +45,10 @@ actor LibraryStager {
     }
 
     /// Throws `CancellationError` instead of adding the song when `stillCurrent` reports false, so
-    /// songs skipped while matching are never added to the library.
-    func stage(_ song: Song, stillCurrent: @Sendable () async -> Bool) async throws -> MusicTrackRef {
+    /// songs skipped while matching are never added to the library. `onAdding` runs just before the add.
+    func stage(
+        _ song: Song, onAdding: @Sendable () async -> Void, stillCurrent: @Sendable () async -> Bool
+    ) async throws -> MusicTrackRef {
         let catalogID = song.id.rawValue
         let start = ContinuousClock.now
         if let cached = refs[catalogID] {
@@ -64,6 +66,7 @@ actor LibraryStager {
         let current = await stillCurrent()
         DiagnosticsLog.log("stage \(catalogID): not in library after \(DiagnosticsLog.elapsed(since: start)); stillCurrent=\(current)")
         guard current else { throw CancellationError() }
+        await onAdding()
         try await addToLibrary(song)
         DiagnosticsLog.log("stage \(catalogID): added after \(DiagnosticsLog.elapsed(since: start)); polling")
         var polls = 0

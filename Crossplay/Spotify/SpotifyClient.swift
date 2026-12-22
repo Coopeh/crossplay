@@ -153,6 +153,18 @@ actor SpotifyClient {
     }
 
     func play() async throws { try await command("play") }
+
+    /// Moves Spotify to `position` and plays, in one script so no audio starts at the old position.
+    func play(from position: Double) async throws {
+        _ = try await scripts.run(
+            """
+            tell application "Spotify"
+                set player position to \(AppleScriptText.seconds(position))
+                play
+            end tell
+            """, target: Self.bundleID)
+    }
+
     func pause() async throws { try await command("pause") }
     func nextTrack() async throws { try await command("next track") }
     func previousTrack() async throws { try await command("previous track") }

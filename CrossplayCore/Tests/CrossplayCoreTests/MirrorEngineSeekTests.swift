@@ -8,6 +8,7 @@ private func mirroring(at position: Double) -> Harness {
     h.send(.enabled)
     h.send(.matched(spotifyID: "t1", makeRef()))
     h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: position))
+    _ = h.spotify(position: position)
     return h
 }
 
@@ -82,7 +83,7 @@ struct MirrorEngineSeekTests {
 
     @Test("Music started while Spotify is paused follows a seek made before the resume")
     func seekAfterPausedStart() {
-        var h = Harness.staging()
+        var h = Harness.stagingWithoutHold()
         #expect(h.spotify(.paused, position: 31, after: 1).isEmpty)
         #expect(
             h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 31))
@@ -161,7 +162,7 @@ struct MirrorEngineSeekTests {
         let next = makeTrack("t2")
         #expect(
             h.spotify(track: next, position: 60, after: 1) == [
-                .pauseMusic, .restoreSpotifyVolume, .resolve(next),
+                .pauseMusic, .holdSpotify, holdTimeoutAction("t2"), .resolve(next),
             ])
     }
 }

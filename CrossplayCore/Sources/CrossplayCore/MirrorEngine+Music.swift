@@ -28,6 +28,7 @@ extension MirrorEngine {
     private mutating func musicStarted(
         _ ref: MusicTrackRef, spotifyPosition: Double?, at now: Date
     ) -> [MirrorAction] {
+        if let held = hold { return musicStartedUnderHold(ref, held: held, at: now) }
         let spotifyPlaying = spotify?.state == .playing
         let position = spotifyPosition ?? spotify?.estimatedPosition(at: now) ?? 0
         var mirrored = Mirrored(ref: ref, expectedPlaying: spotifyPlaying)
@@ -41,6 +42,19 @@ extension MirrorEngine {
         spotifyMuted = true
         status = .playingInMusic
         return actions
+    }
+
+    /// Music.app started the song at the held position, so Spotify is muted and released to play along.
+    private mutating func musicStartedUnderHold(
+        _ ref: MusicTrackRef, held: Hold, at now: Date
+    ) -> [MirrorAction] {
+        var mirrored = Mirrored(ref: ref, expectedPlaying: true)
+        mirrored.releasingUntil = now.addingTimeInterval(Self.echoWindow)
+        stage = .mirroring(mirrored)
+        hold = nil
+        spotifyMuted = true
+        status = .playingInMusic
+        return [.muteSpotify, .releaseSpotify(at: held.position)]
     }
 
     private func mirroredMusicEvent(
