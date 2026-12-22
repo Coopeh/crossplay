@@ -195,6 +195,7 @@ final class MirrorCoordinator {
         spotifyPlaying = playback.state == .playing
         spotifyOnConnect = spotifyPlaying && !playback.outputActive
         feed(.spotify(playback))
+        preloader.setPlaying(spotifyPlaying)
         // The mirror is off: a volume it left muted comes back as soon as Spotify plays on the Mac again.
         if !isEnabled, !spotifyOnConnect, volume.isMuted { Task { await restoreStaleVolume() } }
     }

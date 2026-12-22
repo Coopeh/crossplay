@@ -59,6 +59,12 @@ actor Preloader {
         Task { await self.currentChanged() }
     }
 
+    /// Whether Spotify is playing. Only playing time counts toward the heard delay.
+    nonisolated func setPlaying(_ playing: Bool) {
+        guard shared.withLock({ $0.setPlaying(playing, at: .now) }) else { return }
+        Task { await self.wake() }
+    }
+
     /// True while the engine is matching, adding, staging or holding Spotify for the foreground song.
     nonisolated func setForegroundBusy(_ busy: Bool) {
         shared.withLock { $0.setForegroundBusy(busy) }
@@ -262,6 +268,7 @@ actor Preloader {
             case .add: return true
             case .refuse: return false
             case .wait(let remaining): await park(timeout: remaining)
+            case .suspended: await park()
             }
         }
         return false

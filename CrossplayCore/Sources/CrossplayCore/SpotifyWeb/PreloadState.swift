@@ -5,13 +5,19 @@ public struct PreloadState: Sendable, Equatable {
         case add
         /// The current song has not yet played long enough; ask again after this long.
         case wait(Duration)
+        /// The current song is paused short of the delay; ask again when it plays.
+        case suspended
         case refuse
     }
 
     public private(set) var enabled = false
     public private(set) var foregroundBusy = false
     public private(set) var currentID: String?
-    public private(set) var changedAt: ContinuousClock.Instant?
+    /// Whether Spotify is playing, and how long the current song has played: the time before the last
+    /// pause, plus the time since it last started playing.
+    public private(set) var playing = false
+    private var playedBefore = Duration.zero
+    private var playingSince: ContinuousClock.Instant?
     public private(set) var promoted: Set<String> = []
 
     public init() {}
@@ -19,7 +25,22 @@ public struct PreloadState: Sendable, Equatable {
     /// Turning it off forgets the current song and every promotion.
     public mutating func setEnabled(_ enabled: Bool) {
         self.enabled = enabled
-        if !enabled { (currentID, changedAt, promoted) = (nil, nil, []) }
+        if !enabled { (currentID, promoted, playedBefore, playingSince) = (nil, [], .zero, nil) }
+    }
+
+    /// Whether Spotify is playing now. Only playing time counts toward the heard delay. Returns whether
+    /// anything changed.
+    @discardableResult
+    public mutating func setPlaying(_ playing: Bool, at instant: ContinuousClock.Instant) -> Bool {
+        guard playing != self.playing else { return false }
+        self.playing = playing
+        if playing {
+            if currentID != nil { playingSince = instant }
+        } else if let since = playingSince {
+            playedBefore += instant - since
+            playingSince = nil
+        }
+        return true
     }
 
     public mutating func setForegroundBusy(_ busy: Bool) {
@@ -29,7 +50,8 @@ public struct PreloadState: Sendable, Equatable {
     /// A promotion lasts while its song is current, so every other id is dropped.
     public mutating func trackChanged(currentID: String?, at instant: ContinuousClock.Instant) {
         self.currentID = currentID
-        changedAt = instant
+        playedBefore = .zero
+        playingSince = playing && currentID != nil ? instant : nil
         promoted = promoted.filter { $0 == currentID }
     }
 
@@ -56,14 +78,16 @@ public struct PreloadState: Sendable, Equatable {
     }
 
     /// Whether song `id` may be added to the library now. The song wanted right now may. Otherwise the
-    /// latest current song must have played `heardDelay`, so a song skipped at once adds nothing, and
+    /// latest current song must have played `heardDelay` (paused time does not count), so a song skipped at once adds nothing, and
     /// with nothing playing nothing is added.
     public func addDecision(for id: String, now: ContinuousClock.Instant, heardDelay: Duration) -> AddDecision {
         guard enabled else { return .refuse }
         if currentID == id { return .add }
-        guard currentID != nil, let changedAt else { return .refuse }
-        let remaining = heardDelay - (now - changedAt)
-        return remaining <= .zero ? .add : .wait(remaining)
+        guard currentID != nil else { return .refuse }
+        let played = playedBefore + (playingSince.map { now - $0 } ?? .zero)
+        let remaining = heardDelay - played
+        if remaining <= .zero { return .add }
+        return playingSince == nil ? .suspended : .wait(remaining)
     }
 }
 

@@ -9,6 +9,7 @@ struct PreloadStateTests {
     private func makeState(current: String? = "cur", enabled: Bool = true) -> PreloadState {
         var state = PreloadState()
         state.setEnabled(enabled)
+        state.setPlaying(true, at: start)
         state.trackChanged(currentID: current, at: start)
         return state
     }
@@ -98,6 +99,30 @@ struct PreloadStateTests {
         var state = makeState()
         state.trackChanged(currentID: nil, at: start + .seconds(3))
         #expect(state.addDecision(for: "next", now: start + .seconds(60), heardDelay: delay) == .refuse)
+    }
+
+    @Test func pausedTimeDoesNotCountTowardTheHeardDelay() {
+        var state = makeState()
+        state.setPlaying(false, at: start + .seconds(1))
+        #expect(state.addDecision(for: "next", now: start + .seconds(30), heardDelay: delay) == .suspended)
+    }
+
+    @Test func playingResumesTheCountWhereItStopped() {
+        var state = makeState()
+        state.setPlaying(false, at: start + .seconds(4))
+        state.setPlaying(true, at: start + .seconds(20))
+        let decision = state.addDecision(for: "next", now: start + .seconds(23), heardDelay: delay)
+        #expect(decision == .wait(.seconds(3)))
+        #expect(state.addDecision(for: "next", now: start + .seconds(26), heardDelay: delay) == .add)
+    }
+
+    @Test func aSongStartedWhilePausedCountsNothingUntilItPlays() {
+        var state = makeState()
+        state.setPlaying(false, at: start)
+        state.trackChanged(currentID: "second", at: start + .seconds(5))
+        #expect(state.addDecision(for: "next", now: start + .seconds(60), heardDelay: delay) == .suspended)
+        state.setPlaying(true, at: start + .seconds(60))
+        #expect(state.addDecision(for: "next", now: start + .seconds(70), heardDelay: delay) == .add)
     }
 
     // MARK: Backoff
