@@ -17,6 +17,7 @@ struct MenuContent: View {
             Text(statusText)
         }
         blockedButtons
+        librarySyncWarning
         Divider()
         Button("Settings…") {
             openWindow(id: "settings")
@@ -26,6 +27,24 @@ struct MenuContent: View {
         Button("Reveal diagnostics log") { revealLog() }
         Button("Quit Crossplay") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
+    }
+
+    /// Without Sync Library, songs Crossplay adds never reach Music.app, so only library songs can mirror.
+    @ViewBuilder
+    private var librarySyncWarning: some View {
+        switch coordinator.librarySync.problem {
+        case .syncLibraryOff:
+            Text("Sync Library is off, so new songs can't be added")
+            Button("Open Music to turn on Sync Library") {
+                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ScriptRunner.musicBundleID) {
+                    NSWorkspace.shared.openApplication(at: url, configuration: .init())
+                }
+            }
+        case .noSubscription:
+            Text("Apple Music subscription needed to add songs")
+        case nil:
+            EmptyView()
+        }
     }
 
     @ViewBuilder

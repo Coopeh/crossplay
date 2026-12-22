@@ -11,6 +11,8 @@ final class MirrorCoordinator {
     private(set) var status: MirrorStatus = .off
     private(set) var currentTrack: SpotifyTrack?
     private(set) var isEnabled = false
+    /// Whether the Apple Music account can take added songs; the menu warns when it cannot.
+    let librarySync = LibrarySyncStatus()
 
     @ObservationIgnored var engine = MirrorEngine()
     @ObservationIgnored private let scripts = ScriptRunner()
@@ -77,6 +79,7 @@ final class MirrorCoordinator {
     /// Starts observing Spotify and Music.app and running actions. Safe to call once.
     func start() {
         guard !started else { return }
+        librarySync.start()
         started = true
         let spotifyUpdates = spotify.updates
         let musicEvents = music.events
@@ -123,6 +126,7 @@ final class MirrorCoordinator {
 
     func requestMusicAuthorization() async {
         let result = await MusicAuthorization.request()
+        if result == .authorized { librarySync.start() }
         if result == .authorized, isEnabled { feed(.enabled) }
     }
 
@@ -249,6 +253,7 @@ final class MirrorCoordinator {
     private func beginMirroring() async {
         var authorization = MusicAuthorization.currentStatus
         if authorization == .notDetermined { authorization = await MusicAuthorization.request() }
+        librarySync.start()
         let spotifyID = ScriptRunner.spotifyBundleID
         let spotifyDenied = await scripts.permission(for: spotifyID, ask: true) == .denied
         guard isEnabled else { return }
