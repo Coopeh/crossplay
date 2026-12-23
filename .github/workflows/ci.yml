@@ -1,0 +1,102 @@
+name: CI
+
+# Runs on every pull request with no path filter, because the CI job below is meant to
+# be a required check and a skipped workflow would leave it pending.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  changes:
+    name: Decide what to run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit and its base
+          persist-credentials: false
+
+      - name: Look for changes outside the documentation
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [[ "$EVENT" == "pull_request" ]] && files="$(git diff --name-only HEAD^1 HEAD)" && [[ -n "$files" ]]; then
+            if ! grep -qvE '^(docs/.*|[^/]+\.md|LICENSE|\.github/ISSUE_TEMPLATE/.*|\.github/dependabot\.yml)$' <<< "$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  core-tests:
+    name: CrossplayCore tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test
+        working-directory: CrossplayCore
+        run: swift test
+
+  app-build:
+    name: App build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Build without signing
+        run: |
+          xcodegen generate
+          xcodebuild build -project Crossplay.xcodeproj -scheme Crossplay \
+            -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+
+  ci:
+    name: CI
+    needs: [changes, core-tests, app-build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every needed job
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          CHANGES: ${{ needs.changes.result }}
+          TESTS: ${{ needs.core-tests.result }}
+          BUILD: ${{ needs.app-build.result }}
+        run: |
+          echo "changes=$CHANGES code=$CODE tests=$TESTS build=$BUILD"
+          [[ "$CHANGES" == "success" ]] || exit 1
+          want=success
+          if [[ "$CODE" == "false" ]]; then want=skipped; fi
+          [[ "$TESTS" == "$want" && "$BUILD" == "$want" ]]
