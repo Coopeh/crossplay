@@ -123,7 +123,7 @@ You add these six secrets yourself to the `release` environment (Settings, Envir
 
 Delete the exported `.p12` once the secret is saved.
 
-A profile is tied to the certificate it was made with. If you replace the certificate, create a new profile and update both secrets.
+A profile is tied to the certificate it was made with. If you replace the certificate, create a new profile, then update `DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD` and `DEVELOPER_ID_PROFILE_BASE64`.
 
 ### Releasing
 
