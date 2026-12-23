@@ -106,7 +106,7 @@ The job runs only when the repository is public (`github.event.repository.visibi
 
 ### Secrets
 
-You add these five secrets yourself in the repository settings (Settings, Secrets and variables, Actions). Nothing in the workflow or an agent sets them.
+You add these five secrets yourself to the `release` environment (Settings, Environments, release, Environment secrets). Nothing in the workflow or an agent sets them. Do not add them as repository secrets, because a workflow on any branch can read those. The environment accepts only `main` and `v*` tags.
 
 | Secret | How to make it |
 |--------|----------------|

@@ -23,6 +23,9 @@ jobs:
     # ships the macOS 26 SDK that project.yml needs.
     runs-on: macos-26
     timeout-minutes: 60
+    # Holds the signing secrets. It accepts only main and v* tags, so a workflow on
+    # any other branch cannot read them.
+    environment: release
     env:
       VERSION_INPUT: ${{ inputs.version }}
       # release.sh defaults DEVELOPER_DIR to Xcode-beta, so name the Xcode here.
