@@ -22,7 +22,9 @@ Download `Crossplay-<version>.dmg` from the repository's GitHub Releases, open i
 2. In Spotify, open Settings, Playback and turn off Crossfade songs (and Automix, if your version shows it). Crossplay follows Spotify's track changes, and a crossfade blurs where one song ends.
 3. Open Crossplay. It lives in the menu bar as a music note and has no Dock icon. Turn on "Mirror Spotify to Apple Music".
 4. Allow the prompts: Apple Music access, then Automation for Spotify and for Music. If you denied one, the menu has a button to open the right System Settings pane.
-5. Press play in Spotify. The menu shows the current song and what Crossplay is doing with it.
+5. Press play in Spotify. The menu shows the current song and what Crossplay is doing with it. Here the song is new to the library, so Spotify plays it while Apple Music adds it:
+
+   <img src="docs/menu.png" width="418" alt="The Crossplay menu: the mirror is on, and the status reads Playing in Spotify: Apple Music is still adding the song">
 
 Optional: turn on Open at login in Settings (Cmd-comma from the menu); macOS may ask you to allow it in System Settings, Login Items. To start queued songs with no gap and match the exact recording, sign in to Spotify (below).
 
