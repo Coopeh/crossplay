@@ -68,7 +68,7 @@ public struct MirrorEngine: Sendable, Equatable {
         /// Asked Music.app to play; waiting for it to report the expected track.
         case staging(MusicTrackRef)
         case mirroring(Mirrored)
-        /// Resolve failed or Music.app did not start: Spotify stays audible until the next track.
+        /// Resolve failed, or Music.app did not start or stopped mid-song: Spotify stays audible until the next track.
         /// `lateStart` is the song Crossplay asked Music.app to play, until it is paused if it starts late.
         case failed(lateStart: MusicTrackRef?)
     }

@@ -17,7 +17,7 @@ extension MirrorEngine {
             stage = .mirroring(mirrored)
             return actions
         case .failed(lateStart: let late?):
-            // Music.app started the song after the start timed out: stop it once.
+            // Music.app started the song after Spotify took it over (a timed-out start or a mid-song stop): stop it once.
             guard state == .playing, hex == late.persistentIDHex else { return [] }
             stage = .failed(lateStart: nil)
             return [.pauseMusic]

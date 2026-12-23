@@ -24,7 +24,7 @@ public enum MirrorStatus: Sendable, Equatable {
     case staging
     case playingInMusic
     case unmatched
-    /// Crossplay gave up starting the song in Music.app and let Spotify play it.
+    /// Music.app did not start the song in time, or stopped partway through it, so Spotify plays it.
     case playingInSpotify(reason: String)
     case spotifyConnect
     case error(String)
