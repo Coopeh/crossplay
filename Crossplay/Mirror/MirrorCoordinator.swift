@@ -38,6 +38,8 @@ final class MirrorCoordinator {
     @ObservationIgnored private var tailTask: Task<Void, Never>?
     /// Checks Music.app's position against Spotify's (see `MirrorCoordinator+Drift.swift`).
     @ObservationIgnored var driftTask: Task<Void, Never>?
+    /// Waits to see whether Music.app stays stopped mid-song; replaced by the next stop.
+    @ObservationIgnored var stopCheckTask: Task<Void, Never>?
     /// Bumped each time the engine emits a volume restore, which drops any mute still queued before it.
     @ObservationIgnored private var muteEpoch = 0
     @ObservationIgnored private var started = false
@@ -143,6 +145,7 @@ final class MirrorCoordinator {
         tasks.forEach { $0.cancel() }
         tailTask?.cancel()
         driftTask?.cancel()
+        stopCheckTask?.cancel()
         await spotify.stop()
         await music.stop()
     }
@@ -216,6 +219,7 @@ final class MirrorCoordinator {
     /// and, when Music.app moved to another track, which way it moved.
     private func receive(_ event: MusicClient.Event) async {
         guard isEnabled else { return }
+        if event.state == .playing { stopCheckTask?.cancel() }
         var position: Double?
         if let snapshot = try? await spotify.snapshot(), snapshot.state != .stopped,
             snapshot.track?.id == engine.currentTrackID
@@ -296,6 +300,8 @@ final class MirrorCoordinator {
             tailTask = Task { [weak self] in
                 await self?.waitOutTail(id, maxSeconds: maxSeconds)
             }
+        case .checkMusicStopped(let id, let seconds):
+            scheduleStopCheck(id, after: seconds)
         case .holdSpotify:
             await attempt("hold Spotify", onFailure: { self.feed(.holdFailed(spotifyID: self.engine.currentTrackID ?? "")) }) {
                 try await self.spotify.pause()

@@ -62,7 +62,7 @@ struct MirrorEngineMusicTests {
     }
 
     @Test("paused or stopped events for another ID yield nothing while mirroring", arguments: [
-        (PlaybackState.paused, hexB as String?), (.stopped, hexB), (.stopped, nil),
+        (PlaybackState.paused, hexB as String?), (.stopped, hexB),
     ])
     func otherIDPaused(state: PlaybackState, hex: String?) {
         var h = Harness.mirroring()

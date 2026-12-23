@@ -136,6 +136,8 @@ public struct MirrorEngine: Sendable, Equatable {
             return active ? handleHoldFailed(id) : []
         case .musicPosition(let position):
             return active ? checkDrift(musicPosition: position, at: now) : []
+        case .musicStopped(let id):
+            return active ? handleMusicStopped(id, at: now) : []
         case .tailEnded(let id):
             return active ? endTail(id) : []
         case .spotifyVolumeRestoreDeferred:

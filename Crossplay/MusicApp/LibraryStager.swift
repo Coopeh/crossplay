@@ -9,7 +9,8 @@ enum StagingError: Error {
 
 /// Gets a catalog song into Music.app's library and returns the reference Music.app plays it by.
 ///
-/// 1. Look the song up in the library through AppleScript (name and artist, then duration and album).
+/// 1. Look the song up in the library through AppleScript (name and artist, then duration and album),
+///    ignoring copies Music.app cannot play.
 /// 2. If absent, add it through the Apple Music API, to the library and the "Spotify Mirror" playlist.
 /// 3. Poll step 1 until Music.app sees it.
 actor LibraryStager {
@@ -34,7 +35,6 @@ actor LibraryStager {
     }
 
     private let scripts: ScriptRunner
-    private var refs: [String: MusicTrackRef] = [:]
     /// The cloud library id (`p.…`) of the "Spotify Mirror" playlist, remembered across launches.
     private static let playlistIDKey = "spotifyMirrorPlaylistID"
     private var playlistID: String? = UserDefaults.standard.string(forKey: LibraryStager.playlistIDKey)
@@ -54,17 +54,13 @@ actor LibraryStager {
     ) async throws -> MusicTrackRef {
         let catalogID = song.id.rawValue
         let start = ContinuousClock.now
-        if let cached = refs[catalogID] {
-            DiagnosticsLog.log("stage \(catalogID): ref cache hit")
-            return cached
-        }
         try await waitTurn()
         // The library lookup needs Music.app running; launch it hidden if the user has it closed.
         try await scripts.launchMusicIfNeeded()
         var disambiguation = Disambiguation()
         if let found = try await lookup(song, &disambiguation) {
             DiagnosticsLog.log("stage \(catalogID): already in library, \(found.persistentIDHex), \(DiagnosticsLog.elapsed(since: start))")
-            return remember(found, for: catalogID)
+            return found
         }
 
         let current = await stillCurrent()
@@ -83,16 +79,11 @@ actor LibraryStager {
             polls += 1
             if let found = try await lookup(song, &disambiguation) {
                 DiagnosticsLog.log("stage \(catalogID): visible after \(polls) polls, \(DiagnosticsLog.elapsed(since: start))")
-                return remember(found, for: catalogID)
+                return found
             }
         } while ContinuousClock.now < deadline
         DiagnosticsLog.log("stage \(catalogID): timed out after \(polls) polls, \(DiagnosticsLog.elapsed(since: start))")
         throw StagingError.timedOut
-    }
-
-    private func remember(_ ref: MusicTrackRef, for catalogID: String) -> MusicTrackRef {
-        refs[catalogID] = ref
-        return ref
     }
 
     // MARK: Lookup
@@ -130,12 +121,17 @@ actor LibraryStager {
         MusicTrackRef(persistentIDHex: track.persistentIDHex, durationSeconds: track.durationSeconds)
     }
 
+    /// The copies Music.app can play. An unplayable one (such as a song whose album was replaced in the
+    /// catalog) reports playing for a moment and then stops, and would hide that the song needs adding.
     private func libraryTracks(named title: String, by artist: String) async throws -> [LibraryTrack] {
         let source = """
             tell application "Music"
                 set out to {}
                 repeat with t in (every track of library playlist 1 whose name is \(AppleScriptText.literal(title)) and artist is \(AppleScriptText.literal(artist)))
-                    set end of out to {persistent ID of t, album of t, duration of t}
+                    set cs to cloud status of t
+                    if \(LibraryScript.playable) then
+                        set end of out to {persistent ID of t, album of t, duration of t}
+                    end if
                 end repeat
                 return out
             end tell

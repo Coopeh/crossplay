@@ -125,6 +125,21 @@ actor MusicClient {
         return milliseconds >= 0 ? Double(milliseconds) / 1000 : nil
     }
 
+    /// Whether Music.app is stopped or not running; false when it cannot be asked.
+    func isStopped() async -> Bool {
+        do {
+            return try await scripts.run(
+                "tell application \"Music\" to return player state is stopped",
+                target: Self.bundleID, cached: true
+            ).booleanValue
+        } catch ScriptError.notRunning {
+            return true
+        } catch {
+            DiagnosticsLog.log("music stopped check failed: \(error)")
+            return false
+        }
+    }
+
     func current() async throws -> Event {
         let result = try await scripts.run(
             """

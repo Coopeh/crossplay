@@ -97,9 +97,13 @@ extension MirrorEngine {
             // Natural end: Spotify moves on itself (or repeats), so nothing is forwarded.
             return ended ? [] : [.forwardToSpotify(.pause)]
         case (_, false):
-            // Music ran out of tracks at the natural end: it is no longer playing the mirrored track.
-            if state == .stopped, hex == nil, ended == true { mirrored.expectedPlaying = false }
-            return []
+            guard state == .stopped, hex == nil, mirrored.expectedPlaying, let current else { return [] }
+            guard ended != true else {
+                // Music ran out of tracks at the natural end: it is no longer playing the mirrored track.
+                mirrored.expectedPlaying = false
+                return []
+            }
+            return [.checkMusicStopped(spotifyID: current.id, afterSeconds: Self.stopGraceSeconds)]
         }
     }
 }
