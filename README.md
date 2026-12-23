@@ -1,4 +1,26 @@
+<div align="center">
+
+<img src="docs/logo.png" width="144" alt="">
+
 # Crossplay
+
+Control playback in Spotify. Hear it from Apple Music.
+
+[![CI](https://github.com/Coopeh/crossplay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Coopeh/crossplay/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Coopeh/crossplay?label=release)](https://github.com/Coopeh/crossplay/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Coopeh/crossplay/total?label=downloads)](https://github.com/Coopeh/crossplay/releases)
+[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](https://www.swift.org)
+[![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white)](#requirements)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
+[![GitHub stars](https://img.shields.io/github/stars/Coopeh/crossplay?style=flat&logo=github&label=stars)](https://github.com/Coopeh/crossplay/stargazers)
+[![Mastodon](https://img.shields.io/badge/Mastodon-%40coopeh-6364FF?logo=mastodon&logoColor=white)](https://infosec.exchange/@coopeh)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Ed%20Cooper-0A66C2)](https://www.linkedin.com/in/edcoopr/)
+[![Website](https://img.shields.io/badge/web-ed.gs-555555)](https://ed.gs)
+
+[Download](https://github.com/Coopeh/crossplay/releases/latest) · [Documentation](https://github.com/Coopeh/crossplay/wiki) · [Report a bug](https://github.com/Coopeh/crossplay/issues/new?template=bug_report.yml)
+
+</div>
 
 Crossplay is a macOS menu bar app that mirrors Spotify playback into Apple Music. While the mirror is on, pressing play in Spotify plays the same recording in Music.app, so its lossless, Hi-Res and Dolby Atmos settings apply. Spotify keeps running muted as the remote and queue.
 
