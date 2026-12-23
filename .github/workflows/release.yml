@@ -16,8 +16,8 @@ permissions:
 jobs:
   release:
     name: Build, sign and notarise
-    # The repository is private for now, and macOS runner minutes are billed on a
-    # private repository. The job runs only once the repository is public.
+    # macOS runner minutes are billed on a private repository, so a private copy
+    # skips this job.
     if: github.event.repository.visibility == 'public'
     # macos-26 is the arm64 image (runner-images README); its default Xcode 26.6
     # ships the macOS 26 SDK that project.yml needs.

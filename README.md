@@ -90,7 +90,7 @@ Run the Crossplay scheme in Xcode. The project signs with a team, so set your ow
 
 `scripts/release.sh` builds, signs, notarises and packages Crossplay as a DMG. Set up signing and notarisation first: [docs/signing.md](docs/signing.md).
 
-Pushing a `v*` tag builds and publishes the release from GitHub Actions once the repository is public: see [Releasing from GitHub Actions](docs/signing.md#8-releasing-from-github-actions).
+Pushing a `v*` tag builds and publishes the release from GitHub Actions: see [Releasing from GitHub Actions](docs/signing.md#8-releasing-from-github-actions).
 
 ## App icon
 
