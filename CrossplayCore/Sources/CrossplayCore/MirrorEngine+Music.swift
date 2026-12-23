@@ -17,7 +17,7 @@ extension MirrorEngine {
             stage = .mirroring(mirrored)
             return actions
         case .failed(lateStart: let late?):
-            // Music.app started the song after the start timed out: stop it once.
+            // Music.app started the song after Spotify took it over (a timed-out start or a mid-song stop): stop it once.
             guard state == .playing, hex == late.persistentIDHex else { return [] }
             stage = .failed(lateStart: nil)
             return [.pauseMusic]
@@ -97,9 +97,13 @@ extension MirrorEngine {
             // Natural end: Spotify moves on itself (or repeats), so nothing is forwarded.
             return ended ? [] : [.forwardToSpotify(.pause)]
         case (_, false):
-            // Music ran out of tracks at the natural end: it is no longer playing the mirrored track.
-            if state == .stopped, hex == nil, ended == true { mirrored.expectedPlaying = false }
-            return []
+            guard state == .stopped, hex == nil, mirrored.expectedPlaying, let current else { return [] }
+            guard ended != true else {
+                // Music ran out of tracks at the natural end: it is no longer playing the mirrored track.
+                mirrored.expectedPlaying = false
+                return []
+            }
+            return [.checkMusicStopped(spotifyID: current.id, afterSeconds: Self.stopGraceSeconds)]
         }
     }
 }

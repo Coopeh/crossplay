@@ -24,7 +24,7 @@ public enum MirrorStatus: Sendable, Equatable {
     case staging
     case playingInMusic
     case unmatched
-    /// Crossplay gave up starting the song in Music.app and let Spotify play it.
+    /// Music.app did not start the song in time, or stopped partway through it, so Spotify plays it.
     case playingInSpotify(reason: String)
     case spotifyConnect
     case error(String)
@@ -53,6 +53,8 @@ public enum MirrorEvent: Sendable, Equatable {
     case holdFailed(spotifyID: String)
     /// A read of Music.app's player position, to check it against Spotify's.
     case musicPosition(Double)
+    /// Music.app was read as stopped, or not running, while it should be playing this track.
+    case musicStopped(spotifyID: String)
     /// Music.app has had the time it needs to finish the old song before this track starts.
     case tailEnded(spotifyID: String)
     /// A volume restore did not happen (Spotify plays to another device, or the read-back failed), so
@@ -76,6 +78,8 @@ public enum MirrorAction: Sendable, Equatable {
     case forwardToSpotify(SpotifyCommand)
     case startMusicTimeout(spotifyID: String, seconds: Double)
     case startHoldTimeout(spotifyID: String, seconds: Double)
+    /// Read Music.app's state after this delay, and report `musicStopped` if it is still stopped.
+    case checkMusicStopped(spotifyID: String, afterSeconds: Double)
     /// Let Music.app finish the old song `persistentIDHex`, then report `tailEnded` for `spotifyID`;
     /// `maxSeconds` caps the wait.
     case startTail(spotifyID: String, persistentIDHex: String, maxSeconds: Double)

@@ -148,10 +148,13 @@ struct MirrorEngineSeekTests {
         repeatAfterStop(reporting: hexA)
     }
 
-    @Test("Music stopping with no track mid-song changes nothing, and a later seek still moves it")
+    @Test("Music stopping with no track mid-song only asks for a check, and a later seek still moves it")
     func nilStopMidTrack() {
         var h = Harness.mirroring()
-        #expect(h.send(.music(state: .stopped, persistentIDHex: nil, spotifyPositionSeconds: 60), after: 1).isEmpty)
+        #expect(
+            h.send(.music(state: .stopped, persistentIDHex: nil, spotifyPositionSeconds: 60), after: 1) == [
+                .checkMusicStopped(spotifyID: "t1", afterSeconds: MirrorEngine.stopGraceSeconds)
+            ])
         #expect(h.spotify(position: 33, after: 0).isEmpty)
         #expect(h.spotify(position: 90, after: 1) == [.setMusicPosition(90)])
     }
