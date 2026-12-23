@@ -97,6 +97,20 @@ jobs:
             echo "ASC_ISSUER_ID=$ISSUER_ID"
           } >> "$GITHUB_ENV"
 
+      # Without the profile release.sh would sign automatically and ask Apple to
+      # create a certificate and a profile, so an empty secret stops the job.
+      - name: Write the Developer ID provisioning profile
+        env:
+          PROFILE_BASE64: ${{ secrets.DEVELOPER_ID_PROFILE_BASE64 }}
+        run: |
+          if [[ -z "$PROFILE_BASE64" ]]; then
+            echo "::error::The DEVELOPER_ID_PROFILE_BASE64 secret is not set. See docs/signing.md."
+            exit 1
+          fi
+          profile_path="$RUNNER_TEMP/developer-id.provisionprofile"
+          (umask 077 && printf '%s' "$PROFILE_BASE64" | base64 --decode > "$profile_path")
+          echo "DEVELOPER_ID_PROFILE_PATH=$profile_path" >> "$GITHUB_ENV"
+
       - name: Build, sign and notarise
         run: scripts/release.sh "$VERSION"
 
@@ -114,4 +128,10 @@ jobs:
           if [[ -n "${KEYCHAIN_PATH:-}" ]]; then
             security delete-keychain "$KEYCHAIN_PATH" || true
           fi
-          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/developer-id.p12"
+          # release.sh installs the profile under its UUID, so read that first.
+          profile="$RUNNER_TEMP/developer-id.provisionprofile"
+          if [[ -f "$profile" ]]; then
+            uuid="$(security cms -D -i "$profile" 2>/dev/null | plutil -extract UUID raw -o - - 2>/dev/null)" \
+              && rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$uuid.provisionprofile" || true
+          fi
+          rm -f "$profile" "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/developer-id.p12"
