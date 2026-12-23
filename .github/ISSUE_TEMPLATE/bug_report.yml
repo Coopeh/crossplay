@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in Crossplay does not work as the README describes.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. For a security problem, use the [private report form](https://github.com/Coopeh/crossplay/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include what the Crossplay menu said at the time.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Turn the mirror on
+        2. Play a song in Spotify
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: crossplay-version
+    attributes:
+      label: Crossplay version
+      description: Shown at the top of Crossplay's Settings.
+      placeholder: 1.0.2
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      placeholder: "26.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: spotify-sign-in
+    attributes:
+      label: Are you signed in to Spotify in Crossplay's Settings?
+      options:
+        - "Yes"
+        - "No"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Diagnostics log
+      description: |
+        Choose "Reveal diagnostics log" in the menu and paste the lines from around the time of the problem.
+        The log lists the songs you played. Remove anything you do not want to be public.
+      render: text

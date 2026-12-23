@@ -76,4 +76,4 @@ The icon is an Icon Composer file, `Crossplay/AppIcon.icon`: a blue gradient fil
 
 Crossplay writes a diagnostics log to `~/Library/Logs/Crossplay/crossplay.log` (rotated to `crossplay.log.1` at 1 MB); open it from the menu with "Reveal diagnostics log".
 
-The design is in [docs/design.md](docs/design.md).
+The design is in [docs/design.md](docs/design.md). To report a bug or send a change, see [CONTRIBUTING.md](CONTRIBUTING.md).
