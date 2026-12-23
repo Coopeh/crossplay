@@ -29,6 +29,7 @@ app=$export_dir/Crossplay.app
 dmg=$out/Crossplay-$version.dmg
 derived=$out/dd
 identity="Developer ID Application"
+export_options=scripts/ExportOptions-DeveloperID.plist
 
 use_api_key=0
 if [[ -n "${ASC_KEY_PATH:-}" && -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
@@ -58,6 +59,43 @@ notarize() {
   fi
 }
 
+# Checks that the profile can sign this app for Developer ID, installs it where
+# Xcode looks, and writes manual-signing export options next to the build.
+use_profile() {
+  local source=$1 decoded team bundle_id all_devices app_id uuid profiles
+  [[ -f "$source" ]] || fail "provisioning profile not found: $source"
+  decoded=$(security cms -D -i "$source" 2>/dev/null) && [[ -n "$decoded" ]] \
+    || fail "not a provisioning profile: $source"
+  team=$(plutil -extract teamID raw -o - "$export_options") \
+    || fail "no teamID in $export_options"
+  bundle_id=$(sed -n 's/^ *PRODUCT_BUNDLE_IDENTIFIER: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' project.yml | head -n 1)
+  [[ -n "$bundle_id" ]] || fail "no PRODUCT_BUNDLE_IDENTIFIER in project.yml"
+  all_devices=$(print -r -- "$decoded" | plutil -extract ProvisionsAllDevices raw -o - - 2>/dev/null) || all_devices=""
+  [[ "$all_devices" == true ]] \
+    || fail "not a Developer ID profile (ProvisionsAllDevices is not true): $source"
+  app_id=$(print -r -- "$decoded" | plutil -extract 'Entitlements.com\.apple\.application-identifier' raw -o - - 2>/dev/null) || app_id=""
+  [[ "$app_id" == "$team.$bundle_id" ]] \
+    || fail "profile is for '${app_id:-no app}', not '$team.$bundle_id': $source"
+  uuid=$(print -r -- "$decoded" | plutil -extract UUID raw -o - - 2>/dev/null) \
+    || fail "no UUID in the provisioning profile: $source"
+
+  profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+  mkdir -p "$profiles" "$out"
+  [[ "$source" -ef "$profiles/$uuid.provisionprofile" ]] \
+    || cp "$source" "$profiles/$uuid.provisionprofile"
+
+  local options=$out/ExportOptions.plist
+  cp "$export_options" "$options"
+  plutil -replace signingStyle -string manual "$options"
+  plutil -insert signingCertificate -string "$identity" "$options"
+  plutil -insert provisioningProfiles -dictionary "$options"
+  plutil -insert "provisioningProfiles.${bundle_id//./\\.}" -string "$uuid" "$options"
+  export_options=$options
+
+  archive_signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" PROVISIONING_PROFILE_SPECIFIER="$uuid")
+  export_signing=()
+}
+
 step "Preflight"
 if [[ "${ALLOW_DIRTY:-0}" != 1 && -n "$(git status --porcelain)" ]]; then
   fail "working tree is not clean (set ALLOW_DIRTY=1 to override)"
@@ -73,6 +111,12 @@ if (( ! skip_notarize )); then
   xcrun notarytool history "${notary_args[@]}" >/dev/null 2>&1 \
     || fail "notary credentials not usable (profile '$NOTARY_PROFILE' or the ASC_* key)"
 fi
+# A stored profile means manual signing, so Apple is asked to create nothing.
+archive_signing=(-allowProvisioningUpdates "${auth_args[@]}")
+export_signing=(-allowProvisioningUpdates "${auth_args[@]}")
+if [[ -n "${DEVELOPER_ID_PROFILE_PATH:-}" ]]; then
+  use_profile "$DEVELOPER_ID_PROFILE_PATH"
+fi
 
 step "Generating the Xcode project"
 xcodegen generate
@@ -85,18 +129,16 @@ xcodebuild archive \
   -configuration Release \
   -archivePath "$archive" \
   -derivedDataPath "$derived" \
-  -allowProvisioningUpdates \
-  "${auth_args[@]}" \
+  "${archive_signing[@]}" \
   MARKETING_VERSION="$version" \
   CURRENT_PROJECT_VERSION="$(git rev-list --count HEAD)"
 
 step "Exporting with Developer ID"
 xcodebuild -exportArchive \
   -archivePath "$archive" \
-  -exportOptionsPlist scripts/ExportOptions-DeveloperID.plist \
+  -exportOptionsPlist "$export_options" \
   -exportPath "$export_dir" \
-  -allowProvisioningUpdates \
-  "${auth_args[@]}"
+  "${export_signing[@]}"
 
 step "Verifying the export"
 codesign --verify --deep --strict --verbose=2 "$app"
