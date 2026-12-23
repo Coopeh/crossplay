@@ -140,25 +140,6 @@ actor MusicClient {
         }
     }
 
-    func current() async throws -> Event {
-        let result = try await scripts.run(
-            """
-            tell application "Music"
-                set stateName to "stopped"
-                if player state is playing then
-                    set stateName to "playing"
-                else if player state is paused then
-                    set stateName to "paused"
-                end if
-                if stateName is "stopped" then return {stateName, ""}
-                return {stateName, persistent ID of current track}
-            end tell
-            """, target: Self.bundleID, cached: true)
-        let state = Self.state(from: result.atIndex(1)?.stringValue)
-        let id = result.atIndex(2)?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
-        return Event(state: state, persistentIDHex: id)
-    }
-
     // MARK: Helpers
 
     private func command(_ verb: String) async throws {

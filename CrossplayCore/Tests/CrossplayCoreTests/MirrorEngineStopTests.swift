@@ -13,6 +13,15 @@ struct MirrorEngineStopTests {
         #expect(h.engine.status == .playingInMusic)
     }
 
+    @Test("Music carrying on after a stop keeps the mirror and sends Spotify nothing")
+    func stopRecovers() {
+        var h = Harness.mirroring()
+        #expect(h.send(.music(state: .stopped, persistentIDHex: nil, spotifyPositionSeconds: 31)) == [check])
+        #expect(h.send(.music(state: .playing, persistentIDHex: hexA, spotifyPositionSeconds: 32), after: 1).isEmpty)
+        #expect(h.engine.isMirroring)
+        #expect(h.engine.status == .playingInMusic)
+    }
+
     @Test("Music still stopped at the check makes Spotify audible and says why")
     func stillStopped() {
         var h = Harness.mirroring()
