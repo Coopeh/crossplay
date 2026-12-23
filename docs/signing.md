@@ -106,7 +106,7 @@ To build your own copy:
 
 `.github/workflows/release.yml` builds, signs and notarises the DMG on a GitHub-hosted macOS runner and attaches it to a GitHub release.
 
-The job runs only when the repository is public (`github.event.repository.visibility == 'public'`). The repository is private for now, and macOS runner minutes are billed on a private repository, so a tag push does nothing until then.
+The job runs only when the repository is public (`github.event.repository.visibility == 'public'`), because macOS runner minutes are billed on a private one. In a private copy, a tag push does nothing.
 
 ### Secrets
 

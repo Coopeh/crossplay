@@ -28,16 +28,18 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2 # the merge commit and its base
+          fetch-depth: 0 # a push can bring several commits
           persist-credentials: false
 
       - name: Look for changes outside the documentation
         id: diff
         env:
-          EVENT: ${{ github.event_name }}
+          # A push compares with the commit main was on, a pull request with its base.
+          # When the diff fails, everything runs.
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: |
           code=true
-          if [[ "$EVENT" == "pull_request" ]] && files="$(git diff --name-only HEAD^1 HEAD)" && [[ -n "$files" ]]; then
+          if files="$(git diff --name-only "$BASE" HEAD)" && [[ -n "$files" ]]; then
             if ! grep -qvE '^(docs/.*|[^/]+\.md|LICENSE|\.github/ISSUE_TEMPLATE/.*|\.github/dependabot\.yml)$' <<< "$files"; then
               code=false
             fi
