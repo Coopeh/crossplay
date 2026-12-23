@@ -2,6 +2,10 @@
 
 Crossplay is a macOS menu bar app that mirrors Spotify playback into Apple Music. While the mirror is on, pressing play in Spotify plays the same recording in Music.app, so its lossless, Hi-Res and Dolby Atmos settings apply. Spotify keeps running muted as the remote and queue.
 
+## Why
+
+Apple Music sounds better to me, but Spotify's app and playlists are far better than Music.app's. Crossplay gives me both: I browse, queue and control everything in Spotify, and what I hear comes from Apple Music.
+
 ## Requirements
 
 - macOS 26 or later.
