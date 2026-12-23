@@ -7,3 +7,10 @@ xcuserdata/
 *.xcarchive
 export/
 .worktrees/
+
+# Signing material, secrets and local assets. Never commit these.
+*.p8
+*.p12
+*.cer
+.env*
+images/
